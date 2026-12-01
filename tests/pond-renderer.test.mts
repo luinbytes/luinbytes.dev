@@ -59,8 +59,8 @@ test("ASCII starts with only the atlas while raster mode still loads its hit map
     await initializeAssets();
     return { loaded, reads };
   }
-  const ascii = await initialize(true, (path) => path !== "pixel-koi-atlas.webp");
-  assert.deepEqual(ascii.loaded, ["pixel-koi-atlas.webp"]);
+  const ascii = await initialize(true, (path) => path !== "ascii-koi-column.webp");
+  assert.deepEqual(ascii.loaded, ["ascii-koi-column.webp"]);
   assert.equal(ascii.reads, 0);
   const raster = await initialize(false, () => false);
   assert.equal(raster.loaded.length, 5);
@@ -73,5 +73,5 @@ test("ASCII starts with only the atlas while raster mode still loads its hit map
   assert.ok(mobilePixel.loaded.includes("pixel-pond-world-mobile.webp"));
   assert.equal(mobilePixel.reads, 1);
   await assert.rejects(initialize(false, (path) => path === "water-displacement.jpg"), /failed water-displacement/);
-  await assert.rejects(initialize(true, () => true), /failed pixel-koi-atlas/);
+  await assert.rejects(initialize(true, () => true), /failed ascii-koi-column/);
 });

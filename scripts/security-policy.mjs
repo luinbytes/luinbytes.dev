@@ -1,6 +1,6 @@
 export const contentSecurityPolicy = [
   "default-src 'self'",
-  "script-src 'self' 'sha256-XXzJ9xh3VBfDOBs4xq6e95Qx0+wbOVlUtlAAzATRa34='",
+  "script-src 'self' 'sha256-v0QORsdOcgJZZqn5tLcR0ppt2vf1G6UfGzOj56//hjE='",
   "style-src 'self' 'unsafe-inline'",
   "img-src 'self' data: blob:",
   "font-src 'self'",

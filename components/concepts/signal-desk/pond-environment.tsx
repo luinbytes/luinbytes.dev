@@ -1,4 +1,4 @@
-import { useEffect, useRef, useSyncExternalStore } from "react";
+import { useLayoutEffect, useRef, useSyncExternalStore } from "react";
 import { Skeleton } from "skullet/react";
 import "skullet/styles.css";
 
@@ -17,7 +17,8 @@ export function PondEnvironment({ reduced, mode = "ascii" }: { reduced: boolean;
   const reducedRef = useRef(reduced);
   reducedRef.current = reduced;
 
-  useEffect(() => {
+  // Mark the renderer as loading before a recovered hydration commit can paint the static art.
+  useLayoutEffect(() => {
     const pond = pondRef.current;
     const host = hostRef.current;
     const interaction = interactionRef.current;

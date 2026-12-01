@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState } from "react";
-import { motion } from "framer-motion";
+import { m } from "framer-motion";
 import { ArrowDown, ArrowUpRight, CalendarDays, Check, Copy, Github, Globe2, Mail, MapPin } from "lucide-react";
 
 import {
@@ -41,7 +41,7 @@ function useReducedMotionPreference() {
 
 function SiteFooter({ reduced, entrance, ready }: { reduced: boolean; entrance: boolean; ready: boolean }) {
   return (
-    <motion.footer
+    <m.footer
       key={ready ? "footer-ready" : "footer-server"}
       className={styles.footer}
       initial={entrance ? { opacity: 0 } : false}
@@ -56,7 +56,7 @@ function SiteFooter({ reduced, entrance, ready }: { reduced: boolean; entrance: 
         <a href={portfolioIdentity.github} target="_blank" rel="noreferrer">GitHub</a>
         <a href={portfolioIdentity.x} target="_blank" rel="noreferrer">@x6c75</a>
       </div>
-    </motion.footer>
+    </m.footer>
   );
 }
 
@@ -146,7 +146,7 @@ function ProjectCard({ project, channel }: { project: PortfolioProject; channel:
 function ProjectExplorer({ reduced, entrance, ready }: { reduced: boolean; entrance: boolean; ready: boolean }) {
   return (
     <section className={styles.workSection} id="work" aria-labelledby="work-title">
-      <motion.div
+      <m.div
         key={ready ? "work-intro-ready" : "work-intro-server"}
         className={styles.sectionIntro}
         initial={entrance ? { opacity: 0, y: 20 } : false}
@@ -157,9 +157,9 @@ function ProjectExplorer({ reduced, entrance, ready }: { reduced: boolean; entra
         <span className={styles.eyebrow}>01 / Things I’ve made</span>
         <h2 id="work-title">A few useful obsessions.</h2>
         <p>What each project does and where to find it.</p>
-      </motion.div>
+      </m.div>
 
-      <motion.div
+      <m.div
         key={ready ? "project-grid-ready" : "project-grid-server"}
         className={projectStyles.projectGrid}
         initial={entrance ? { opacity: 0, y: 22 } : false}
@@ -168,7 +168,7 @@ function ProjectExplorer({ reduced, entrance, ready }: { reduced: boolean; entra
         transition={{ duration: reduced ? 0 : 0.56, ease: EASE_OUT }}
       >
         {portfolioProjects.map((project, index) => <ProjectCard key={project.id} project={project} channel={index + 1} />)}
-      </motion.div>
+      </m.div>
     </section>
   );
 }
@@ -284,7 +284,7 @@ export function SignalDesk() {
         <ProjectExplorer reduced={reduced} entrance={entrance} ready={ready} />
 
         <section className={styles.aboutSection} id="about" aria-labelledby="about-title">
-          <motion.div
+          <m.div
             key={ready ? "about-lead-ready" : "about-lead-server"}
             className={styles.aboutLead}
             initial={entrance ? { opacity: 0, y: 20 } : false}
@@ -295,9 +295,9 @@ export function SignalDesk() {
             <span className={styles.eyebrow}>02 / Other work</span>
             <h2 id="about-title">“Mostly works”<br />is still broken.</h2>
             <p>That’s the kind of problem I like. Beyond the projects above, it has also meant automation for an active community and a handful of small open-source tools.</p>
-          </motion.div>
+          </m.div>
 
-          <motion.article
+          <m.article
             key={ready ? "iniuria-ready" : "iniuria-server"}
             className={styles.iniuriaCard}
             initial={entrance ? { opacity: 0, scale: 0.965, y: 24 } : false}
@@ -309,9 +309,9 @@ export function SignalDesk() {
             <h3>Automation with an actual job to do.</h3>
             <p>Discord automation, internal admin panels, and AI-assisted support triage built around the daily realities of an active community.</p>
             <div className={projectStyles.proofRow}><span>Discord systems</span><span>Admin tooling</span><span>AI triage</span></div>
-          </motion.article>
+          </m.article>
 
-          <motion.div
+          <m.div
             key={ready ? "more-work-ready" : "more-work-server"}
             className={styles.moreWork}
             initial={entrance ? { opacity: 0, y: 12 } : false}
@@ -331,7 +331,7 @@ export function SignalDesk() {
                 </a>
               ))}
             </div>
-          </motion.div>
+          </m.div>
         </section>
 
         <section

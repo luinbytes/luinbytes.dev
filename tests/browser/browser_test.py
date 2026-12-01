@@ -1384,6 +1384,27 @@ class PortfolioTests(BrowserTestCase):
         self.assertEqual(pond.locator(":scope > div").first.evaluate("element => getComputedStyle(element).visibility"), "visible")
         browser.close()
 
+    def test_recoverable_hydration_does_not_fetch_the_static_pond(self) -> None:
+        browser = self.playwright.chromium.launch()
+        self.addCleanup(browser.close)
+        page = browser.new_page()
+        requested = []
+        page.on("request", lambda request: requested.append(request.url))
+
+        def edge_markup(route):
+            response = route.fetch()
+            # An edge email decoder can fail independently of the app's module.
+            body = response.text().replace("Say hello ", "Protected email ", 1)
+            body = body.replace("</body>", '<script src="/email-decode.js"></script></body>')
+            route.fulfill(response=response, body=body)
+
+        page.route(self.base_url + "/", edge_markup)
+        page.route("**/email-decode.js", lambda route: route.abort())
+        page.goto(self.base_url)
+        page.locator('[data-renderer="three"]').wait_for()
+        self.assertIn(self.base_url + "/email-decode.js", requested)
+        self.assertFalse(any("pixel-pond-world" in url for url in requested))
+
     def test_pending_entry_script_does_not_flash_the_static_pond(self) -> None:
         browser = self.playwright.chromium.launch()
         page = browser.new_page()
@@ -1408,7 +1429,7 @@ class PortfolioTests(BrowserTestCase):
             with self.subTest(path=path):
                 page = self.pond_page(browser, viewport={"width": 1280, "height": 800})
                 held = []
-                page.route("**/pixel-koi-atlas.webp", lambda route: held.append(route))
+                page.route("**/ascii-koi-column.webp", lambda route: held.append(route))
                 page.goto(f"{self.base_url}{path}?pond-seed=e2e-motion-loading", wait_until="domcontentloaded")
                 wait_for_condition(page, running)
                 page.wait_for_timeout(500)
@@ -1429,7 +1450,7 @@ class PortfolioTests(BrowserTestCase):
         page = self.pond_page(browser, viewport={"width": 1280, "height": 800})
 
         held = []
-        page.route("**/pixel-koi-atlas.webp", lambda route: held.append(route))
+        page.route("**/ascii-koi-column.webp", lambda route: held.append(route))
         page.goto(f"{self.base_url}/?pond-seed=e2e-loading", wait_until="domcontentloaded")
         pond = page.locator("[data-renderer]")
         host = page.locator("[data-pond-state]")

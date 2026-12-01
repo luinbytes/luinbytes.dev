@@ -200,7 +200,7 @@ export async function startPondRenderer(options: StartOptions) {
       own(asset.texture);
       return asset;
     };
-    const koiAtlas = await load("pixel-koi-atlas.webp");
+    const koiAtlas = await load(liveAscii ? "ascii-koi-column.webp" : "pixel-koi-atlas.webp");
     const colorAssets = liveAscii ? null : await Promise.all([
       load("pixel-pond-world.webp"),
       load("water-displacement.jpg"),
@@ -256,7 +256,8 @@ export async function startPondRenderer(options: StartOptions) {
       animation.progress = (animation.progress + delta * 60 * animation.speed) % animation.frames.length;
       animation.frame = Math.floor(animation.progress);
       const column = animation.frames[animation.frame];
-      setAtlasFrame(animation.texture, column, animation.row, 4, 4, animation.bounds?.[column]);
+      // Live ASCII bends the second pose. Its cropped texture has a single column.
+      setAtlasFrame(animation.texture, liveAscii ? 0 : column, animation.row, liveAscii ? 1 : 4, 4, animation.bounds?.[column]);
     };
     const background = sprite(pondTexture, 0);
     const foreground = sprite(foregroundTexture, 4);
