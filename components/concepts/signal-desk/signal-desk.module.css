@@ -744,6 +744,13 @@
   }
 }
 
+@media(max-width:320px) {
+  .pondNote {
+    /* Avoid fractional intersection bounds when the browser scrolls to the button. */
+    transform:none;
+  }
+}
+
 @media(forced-colors:active) {
   .pondChoice input:checked + span {
     border:2px solid Highlight;
