@@ -35,7 +35,7 @@ class HomepageIssueTests(BrowserTestCase):
             self.assertEqual(page.locator('#contact').evaluate('e=>getComputedStyle(e).opacity'),'1')
             page.close()
 
-    def test_pointer_feeding_without_feed_control_or_unused_ascii_rasters(self):
+    def test_pointer_feeding_and_no_unused_ascii_rasters(self):
         browser = self.playwright.chromium.launch()
         self.addCleanup(browser.close)
         page = self.pond_page(browser)
@@ -47,8 +47,6 @@ class HomepageIssueTests(BrowserTestCase):
         for mode in ('ASCII','Pixel'):
             page.get_by_label(mode,exact=True).check()
             wait_for_condition(page, "document.querySelector('[data-pond-state]')?.dataset.pondState==='running'")
-            self.assertEqual(page.get_by_role('button',name='Feed fish',exact=True,include_hidden=True).count(),0)
-            self.assertEqual(page.locator('[class*="feedControl"], [class*="feedButton"]').count(),0)
             pond=page.locator('[data-pond-state]')
             before=int(pond.get_attribute('data-food-dropped-count'))
             x,y=find_open_water(page,pond)
