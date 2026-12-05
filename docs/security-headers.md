@@ -132,3 +132,19 @@ The trusted TLS checks support current apex and `www` HTTPS coverage within thes
 
 Independent QA reports the scoped runtime checks passed. Documentation still needs review. This documentation records
 current evidence and explicit differences without closing #88 or changing hosting.
+
+## Email links without JavaScript
+
+The homepage and privacy templates place `<!--email_off-->` and `<!--/email_off-->`
+outside the React root. Cloudflare skips email obfuscation within these markers,
+so the exported links retain their `mailto:` targets. Cloudflare also skips
+obfuscation with `Cache-Control: no-transform`, which requires a production
+response header. [Cloudflare Email Address Obfuscation docs](https://developers.cloudflare.com/waf/tools/scrape-shield/email-address-obfuscation/)
+
+To disable email obfuscation across the zone, open `luinbytes.dev` in the
+Cloudflare dashboard. Go to **Security > Settings**, filter by **Client-side
+abuse**, and switch **Email Address Obfuscation** to **Off**.
+
+To scope the setting to `luinbytes.dev`, go to **Rules > Overview** and select
+**Create rule > Configuration Rule**. Match `http.host eq "luinbytes.dev"` and
+set **Email Obfuscation** to **Off**. [Cloudflare configuration rules](https://developers.cloudflare.com/rules/configuration-rules/create-dashboard/)
