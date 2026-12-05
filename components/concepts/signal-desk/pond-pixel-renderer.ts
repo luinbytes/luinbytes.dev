@@ -28,6 +28,7 @@ type StartOptions = {
   pond: HTMLDivElement;
   host: HTMLDivElement;
   interaction: HTMLDivElement;
+  feedButton?: HTMLButtonElement | null;
   reduced: boolean;
   canvasClassName: string;
   signal: AbortSignal;
@@ -176,13 +177,17 @@ export async function startPondRenderer(options: StartOptions) {
       own(asset.texture);
       return asset;
     };
-    const [pondTexture, waterTexture, koiAtlas, foregroundTexture, pondWaterTexture] = await Promise.all([
-      load(window.matchMedia("(max-width: 720px)").matches ? "pixel-pond-world-mobile.webp" : "pixel-pond-world.webp"),
-      load("water-displacement.jpg"),
-      load("pixel-koi-atlas.webp"),
-      load("pixel-pond-foreground.webp"),
-      load("pixel-pond-water-layer.webp"),
-    ]);
+    const [pondTexture, waterTexture, koiAtlas, foregroundTexture, pondWaterTexture] = await (() => {
+      // Mobile variants keep identical dimensions and exact alpha (the water layer is the hit map).
+      const variant = window.matchMedia("(max-width: 720px)").matches ? "-mobile" : "";
+      return Promise.all([
+        load(`pixel-pond-world${variant}.webp`),
+        load("water-displacement.jpg"),
+        load(`pixel-koi-atlas${variant}.webp`),
+        load(`pixel-pond-foreground${variant}.webp`),
+        load(`pixel-pond-water-layer${variant}.webp`),
+      ]);
+    })();
     loads.signal.throwIfAborted();
     const hitCanvas = document.createElement("canvas");
     hitCanvas.width = pondWaterTexture.width;
@@ -503,6 +508,7 @@ export async function startPondRenderer(options: StartOptions) {
     let touchGesture = "none";
     disposeInput = installPondInput({
       interaction,
+      feedButton: options.feedButton,
       toWorld: screenToWorld,
       isWater: isWaterScreen,
       onPointer: (screen, world, velocity, energy) => {

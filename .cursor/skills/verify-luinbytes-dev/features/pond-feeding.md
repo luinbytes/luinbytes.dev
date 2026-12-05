@@ -1,16 +1,17 @@
 # Feed the fish
 
-Clicking open water in the background pond drops food; a koi reserves a pellet, swims to it, and eats.
+Activating **Feed the fish** or clicking open water drops food in the background pond. A koi reserves a pellet, swims to it, and eats.
 
 ## Sub-features
 
-- `feed-drop` a click on feedable water drops exactly one pellet group where clicked.
+- `feed-drop` a click on feedable water drops exactly one pellet group where clicked. The button drops food at an unobstructed water point near the viewport centre.
 - `feed-reserve` a fish reserves the food (`data-food-reservations` non-empty).
 - `feed-eat` a fish completes the cycle (`data-fish-fed-count` > 0), never leaves the water, and food on screen never exceeds 8.
 
 ## How to get to it (user POV)
 
-- Open `/`, move the pointer over open water (the hint reads `Stay a while. Feed the fish. Click or tap the water`), and click.
+- Open `/` and use **Feed the fish** or click open water.
+- Tab to **Feed the fish** and press Enter or Space in either ASCII or Pixel view. The button is hidden when the pond falls back to static art.
 - Touch/tap works the same on mobile (not driven by this skill yet).
 
 ## Driving it with drive.sh (Playwright)
@@ -21,6 +22,8 @@ Preconditions: doctor passes; page loaded at `/?pond-seed=verify-skill` and `[da
 - **Click.** Real `mouse.click` at that point. `data-food-dropped-count` goes from N to N+1 and `data-food-count` > 0; `data-food-last-drop` equals `data-food-requested-at`. Screenshot `02-food-dropped.png`.
 - **Reserve and eat.** `data-food-reservations` becomes non-empty (≤20 s), then `data-fish-fed-count` > 0 (≤40 s). Screenshots `03-fish-reserved-food.png`, `04-fish-fed.png`; final counters in `pond-state.json`.
 - **Invariants.** `data-fish-water-violation="false"`, `data-food-max-count` ≤ 8.
+
+The production browser tests in `tests/browser/feed_button_test.py` use Tab, Enter and Space in both views. They check the focus outline, food drop and splash counters, and that the button is hidden when the renderer falls back.
 
 ## Gotchas
 

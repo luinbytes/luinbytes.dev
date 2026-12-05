@@ -374,15 +374,12 @@
   padding:14px 18px;
   background:var(--paper);
   border:1px solid var(--line);
-  font-family:var(--font-serif-display);
-  font-size:24px;
   transform:rotate(-3deg);
   pointer-events:auto;
 }
 
-.pondNote > span {
-  color:var(--orange);
-  margin-right:6px;
+.feedButton {
+  width:100%;
 }
 
 .pondNote small {
@@ -542,7 +539,7 @@
   overflow-wrap:anywhere;
 }
 
-.copyButton {
+.copyButton,.feedButton {
   display:inline-flex;
   align-items:center;
   gap:8px;
@@ -557,7 +554,7 @@
   cursor:pointer;
 }
 
-.copyButton:hover {
+.copyButton:hover,.feedButton:hover {
   background:color-mix(in srgb,var(--green) 10%,var(--paper));
 }
 
@@ -744,6 +741,13 @@
   }
   .pondChoice span {
     padding:0 8px;
+  }
+}
+
+@media(max-width:320px) {
+  .pondNote {
+    /* Avoid fractional intersection bounds when the browser scrolls to the button. */
+    transform:none;
   }
 }
 

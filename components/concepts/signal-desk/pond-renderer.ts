@@ -44,6 +44,7 @@ type StartOptions = {
   pond: HTMLDivElement;
   host: HTMLDivElement;
   interaction: HTMLDivElement;
+  feedButton?: HTMLButtonElement | null;
   reduced: boolean;
   canvasClassName: string;
   signal: AbortSignal;
@@ -707,6 +708,7 @@ export async function startPondRenderer(options: StartOptions) {
     let touchGesture = "none";
     disposeInput = installPondInput({
       interaction,
+      feedButton: options.feedButton,
       toWorld: screenToWorld,
       isWater: isWaterScreen,
       onPointer: (screen, world, velocity, energy) => {

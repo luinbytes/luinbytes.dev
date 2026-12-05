@@ -1,7 +1,10 @@
 import type { PondPoint } from "./pond-shared-model.ts";
 
+const FOOD_INPUT_INTERVAL_MS = 140;
+
 type PondInputOptions = {
   interaction: HTMLElement;
+  feedButton?: HTMLButtonElement | null;
   toWorld: (x: number, y: number) => PondPoint;
   isWater: (x: number, y: number) => boolean;
   onPointer: (screen: PondPoint, world: PondPoint, velocity: PondPoint, energy: number) => void;
@@ -19,7 +22,7 @@ function isCompletedTap(touch: { moved: boolean; started: number }, now: number,
 // context menu is never intercepted.
 
 export function installPondInput(options: PondInputOptions) {
-  const { interaction } = options;
+  const { interaction, feedButton } = options;
   let previousPointer = { x: 0, y: 0, time: 0 };
   let activeTouch: { id: number; x: number; y: number; started: number; moved: boolean } | null = null;
   let lastFoodInput = Number.NEGATIVE_INFINITY;
@@ -28,15 +31,44 @@ export function installPondInput(options: PondInputOptions) {
   const validWater = (screen: PondPoint) => options.isWater(screen.x, screen.y);
   const ownsPoint = (screen: PondPoint) => document.elementFromPoint(screen.x, screen.y) === interaction;
 
+  const splash = (screen: PondPoint) => options.onPrimaryImpact(screen, options.toWorld(screen.x, screen.y));
   const dropFood = (screen: PondPoint) => {
+    options.onFoodDrop(screen, options.toWorld(screen.x, screen.y));
+    options.onGesture?.("tap-food");
+  };
+
+  const dropPointerFood = (screen: PondPoint) => {
     if (!validWater(screen)) return false;
     const now = performance.now();
-    if (now - lastFoodInput >= 140) {
-      options.onFoodDrop(screen, options.toWorld(screen.x, screen.y));
-      options.onGesture?.("tap-food");
+    if (now - lastFoodInput >= FOOD_INPUT_INTERVAL_MS) {
       lastFoodInput = now;
+      dropFood(screen);
     }
     return true;
+  };
+
+  const feed = () => {
+    const now = performance.now();
+    if (now - lastFoodInput < FOOD_INPUT_INTERVAL_MS) return;
+    lastFoodInput = now;
+
+    const { innerWidth: width, innerHeight: height } = window;
+    const center = { x: width / 2, y: height / 2 };
+    const candidates: (PondPoint & { distanceSquared: number })[] = [];
+    // Sample around the viewport centre, where the pond can be covered by page content.
+    const spacing = 24;
+    for (let y = center.y % spacing; y < height; y += spacing) {
+      for (let x = center.x % spacing; x < width; x += spacing) {
+        candidates.push({ x, y, distanceSquared: (x - center.x) ** 2 + (y - center.y) ** 2 });
+      }
+    }
+    candidates.sort((a, b) => a.distanceSquared - b.distanceSquared);
+    const closest = candidates.find((screen) => validWater(screen) && ownsPoint(screen));
+    // shortcut: silent no-op when page content covers all visible water; add feedback if that viewport ever occurs
+    if (!closest) return;
+    const screen = { x: closest.x, y: closest.y };
+    splash(screen);
+    dropFood(screen);
   };
 
   const move = (event: PointerEvent) => {
@@ -79,8 +111,8 @@ export function installPondInput(options: PondInputOptions) {
       return;
     }
     if (event.button === 0 && validWater(screen)) {
-      options.onPrimaryImpact(screen, options.toWorld(screen.x, screen.y));
-      dropFood(screen);
+      splash(screen);
+      dropPointerFood(screen);
     }
   };
 
@@ -93,8 +125,8 @@ export function installPondInput(options: PondInputOptions) {
     const screen = point(event);
     if (!validWater(touch) || !isCompletedTap(touch, now, validWater(screen))) return;
 
-    options.onPrimaryImpact({ x: touch.x, y: touch.y }, options.toWorld(touch.x, touch.y));
-    if (dropFood(screen) && event.cancelable) event.preventDefault();
+    splash({ x: touch.x, y: touch.y });
+    if (dropPointerFood(screen) && event.cancelable) event.preventDefault();
   };
 
   const cancel = (event: PointerEvent) => {
@@ -109,6 +141,7 @@ export function installPondInput(options: PondInputOptions) {
   interaction.addEventListener("pointerdown", press, { passive: true });
   interaction.addEventListener("pointerup", release, { passive: false });
   interaction.addEventListener("pointercancel", cancel, { passive: true });
+  feedButton?.addEventListener("click", feed);
   window.addEventListener("resize", resize, { passive: true });
 
   return () => {
@@ -116,6 +149,7 @@ export function installPondInput(options: PondInputOptions) {
     interaction.removeEventListener("pointerdown", press);
     interaction.removeEventListener("pointerup", release);
     interaction.removeEventListener("pointercancel", cancel);
+    feedButton?.removeEventListener("click", feed);
     window.removeEventListener("resize", resize);
   };
 }
