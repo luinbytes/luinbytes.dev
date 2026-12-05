@@ -11,6 +11,12 @@ class FeedButtonTests(browser_test.BrowserTestCase):
                 page = self.pond_page(browser, viewport={"width": width, "height": height}, reduced_motion=motion)
                 try:
                     page.goto(f"{self.base_url}/?pond-seed=keyboard-feeding")
+                    page.evaluate("""() => {
+                        const now = performance.now.bind(performance);
+                        let offset = 0;
+                        performance.now = () => now() + offset;
+                        window.advanceFeedClock = ms => { offset += ms; };
+                    }""")
                     pond = page.locator("[data-pond-state]")
                     view = page.locator("[data-view]")
                     button = page.get_by_role("button", name="Feed the fish")
@@ -34,13 +40,12 @@ class FeedButtonTests(browser_test.BrowserTestCase):
                             page.screenshot(path=browser_test.SCREENSHOTS / f"feed-{mode.lower()}-{width}.png")
 
                             for count, key in enumerate(("Enter", "Space"), start=1):
+                                if key == "Space":
+                                    page.evaluate("window.advanceFeedClock(140)")
                                 page.keyboard.press(key)
                                 expect(pond).to_have_attribute("data-food-dropped-count", str(count))
                                 expect(pond).to_have_attribute("data-primary-impact-count", str(count))
                                 self.assertEqual(pond.get_attribute("data-food-last-drop"), pond.get_attribute("data-food-requested-at"))
-                                if key == "Enter":
-                                    deadline = page.evaluate("performance.now() + 140")
-                                    page.wait_for_function("deadline => performance.now() >= deadline", arg=deadline)
                 finally:
                     page.close()
 
