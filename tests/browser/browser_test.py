@@ -232,7 +232,7 @@ class GeneratedArtifactTests(unittest.TestCase):
                         destination.feed(target.read_text())
                         self.assertIn(url.fragment, destination.ids)
 
-    def test_sitemap_exposes_the_portfolio_and_privacy(self) -> None:
+    def test_sitemap_lists_only_indexable_pages(self) -> None:
         root = ET.parse("public/sitemap.xml").getroot()
         locations = [
             location.text
@@ -242,12 +242,10 @@ class GeneratedArtifactTests(unittest.TestCase):
             )
         ]
 
+        self.assertEqual(locations, ["https://luinbytes.dev"])
         self.assertEqual(
-            locations,
-            [
-                "https://luinbytes.dev",
-                "https://luinbytes.dev/privacy",
-            ],
+            root.findall(".//{http://www.sitemaps.org/schemas/sitemap/0.9}lastmod"),
+            [],
         )
 
     def test_privacy_export_serves_the_policy_page(self) -> None:
