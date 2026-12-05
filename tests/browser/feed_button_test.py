@@ -38,8 +38,32 @@ class FeedButtonTests(browser_test.BrowserTestCase):
                                 expect(pond).to_have_attribute("data-food-dropped-count", str(count))
                                 expect(pond).to_have_attribute("data-primary-impact-count", str(count))
                                 self.assertEqual(pond.get_attribute("data-food-last-drop"), pond.get_attribute("data-food-requested-at"))
+                                if key == "Enter":
+                                    deadline = page.evaluate("performance.now() + 140")
+                                    page.wait_for_function("deadline => performance.now() >= deadline", arg=deadline)
                 finally:
                     page.close()
+
+    def test_rapid_feed_button_clicks_drop_food_once(self) -> None:
+        browser = self.playwright.chromium.launch()
+        self.addCleanup(browser.close)
+        page = self.pond_page(browser, reduced_motion="reduce")
+        self.addCleanup(page.close)
+        page.goto(self.base_url)
+        pond = page.locator("[data-pond-state]")
+        button = page.get_by_role("button", name="Feed the fish")
+        expect(button).to_be_visible()
+        button.evaluate("""button => {
+            const now = performance.now();
+            performance.now = () => now;
+            try {
+                button.click();
+                button.click();
+            } finally {
+                delete performance.now;
+            }
+        }""")
+        expect(pond).to_have_attribute("data-food-dropped-count", "1")
 
     def test_feed_button_hidden_when_renderer_falls_back(self) -> None:
         browser = self.playwright.chromium.launch()
