@@ -211,6 +211,7 @@ function CopyEmailButton() {
 export function SignalDesk() {
   const { ready, reduced } = useReducedMotionPreference();
   const [pondView, setPondView] = useState<"ascii" | "pixel">("ascii");
+  const feedButtonRef = useRef<HTMLButtonElement>(null);
   const pageRef = useRef<HTMLDivElement>(null);
   const [activeSection, setActiveSection] = useState("");
 
@@ -227,6 +228,7 @@ export function SignalDesk() {
     return () => { window.removeEventListener("scroll", sync); window.removeEventListener("hashchange", sync); };
   }, []);
   const [pondStatus, setPondStatus] = useState<{ mode: string; renderer: string }>({ mode: "ascii", renderer: "loading" });
+  const pondReady = pondStatus.mode === pondView && pondStatus.renderer === "three";
   const entrance = ready && !reduced;
 
   useEffect(() => {
@@ -241,8 +243,8 @@ export function SignalDesk() {
 
   return (
     <div ref={pageRef} className={styles.page} id="top">
-      <PondEnvironment reduced={reduced} mode={pondView} />
-      <p className={styles.srOnly}>The decorative pond responds to pointer movement. Click or tap open water to feed the fish.</p>
+      <PondEnvironment reduced={reduced} mode={pondView} feedButtonRef={feedButtonRef} />
+      {pondReady && <p className={styles.srOnly}>Use the Feed the fish button, or click or tap open water.</p>}
 
       <header className={styles.header}>
         <a className={styles.brand} href="#top">
@@ -277,7 +279,10 @@ export function SignalDesk() {
               <a href="#spectra">Now building: <strong>Spectra</strong></a>
             </div>
           </div>
-          <p className={styles.pondNote} data-pond-obscures=""><span aria-hidden="true">↳</span> Stay a while. Feed the fish.<small>Click or tap the water</small></p>
+          <div className={styles.pondNote} data-pond-obscures="" hidden={!pondReady}>
+            <button ref={feedButtonRef} className={styles.feedButton} type="button">Feed the fish</button>
+            <small>Or click or tap open water</small>
+          </div>
         </section>
 
 

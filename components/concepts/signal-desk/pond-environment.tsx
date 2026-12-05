@@ -1,4 +1,4 @@
-import { useLayoutEffect, useRef, useSyncExternalStore } from "react";
+import { useLayoutEffect, useRef, useSyncExternalStore, type RefObject } from "react";
 import { Skeleton } from "skullet/react";
 import "skullet/styles.css";
 
@@ -8,7 +8,11 @@ const subscribe = () => () => {};
 const clientSnapshot = () => true;
 const serverSnapshot = () => false;
 
-export function PondEnvironment({ reduced, mode = "ascii" }: { reduced: boolean; mode?: "ascii" | "pixel" }) {
+export function PondEnvironment({ reduced, mode = "ascii", feedButtonRef }: {
+  reduced: boolean;
+  mode?: "ascii" | "pixel";
+  feedButtonRef?: RefObject<HTMLButtonElement | null>;
+}) {
   const hydrated = useSyncExternalStore(subscribe, clientSnapshot, serverSnapshot);
   const pondRef = useRef<HTMLDivElement>(null);
   const hostRef = useRef<HTMLDivElement>(null);
@@ -64,6 +68,7 @@ export function PondEnvironment({ reduced, mode = "ascii" }: { reduced: boolean;
           pond,
           host,
           interaction,
+          feedButton: feedButtonRef?.current,
           reduced,
           canvasClassName: styles.pondCanvas,
           signal: controller.signal,
@@ -105,7 +110,7 @@ export function PondEnvironment({ reduced, mode = "ascii" }: { reduced: boolean;
       controller.abort();
       cleanup();
     };
-  }, [mode, reduced]);
+  }, [mode, reduced, feedButtonRef]);
 
   return (
     <>
