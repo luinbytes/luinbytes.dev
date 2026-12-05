@@ -46,6 +46,6 @@ npm run preview
 
 The build runs TypeScript checking, Vite client/SSR builds, and prerendering. Preview serves `out/` at http://127.0.0.1:3004 with real 404 responses; browser tests use this production export.
 
-`npm run build` runs `prebuild` (`node scripts/generate-sitemap.js`), which rewrites the `lastmod` values in tracked `public/sitemap.xml`. This also happens during `npm run test:e2e`, since it runs the build. Commit the sitemap change only when the task is to update the sitemap; otherwise, revert it before finishing with `git restore -- public/sitemap.xml`.
+`npm run build` regenerates `public/sitemap.xml` with `node scripts/generate-sitemap.js`. The generator produces the same file on each build and excludes `/privacy` because the route is `noindex`. If the build changes the sitemap, check the generator or route changes and commit the diff deliberately.
 
 The default branch is `master`. Pushes to `master` run checks, then build and deploy to GitHub Pages.

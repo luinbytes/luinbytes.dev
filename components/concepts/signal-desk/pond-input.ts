@@ -1,5 +1,7 @@
 import type { PondPoint } from "./pond-shared-model.ts";
 
+const FOOD_INPUT_INTERVAL_MS = 140;
+
 type PondInputOptions = {
   interaction: HTMLElement;
   feedButton?: HTMLButtonElement | null;
@@ -30,40 +32,43 @@ export function installPondInput(options: PondInputOptions) {
   const ownsPoint = (screen: PondPoint) => document.elementFromPoint(screen.x, screen.y) === interaction;
 
   const splash = (screen: PondPoint) => options.onPrimaryImpact(screen, options.toWorld(screen.x, screen.y));
-  const dropFood = (screen: PondPoint) => options.onFoodDrop(screen, options.toWorld(screen.x, screen.y));
+  const dropFood = (screen: PondPoint) => {
+    options.onFoodDrop(screen, options.toWorld(screen.x, screen.y));
+    options.onGesture?.("tap-food");
+  };
 
   const dropPointerFood = (screen: PondPoint) => {
     if (!validWater(screen)) return false;
     const now = performance.now();
-    if (now - lastFoodInput >= 140) {
-      dropFood(screen);
-      options.onGesture?.("tap-food");
+    if (now - lastFoodInput >= FOOD_INPUT_INTERVAL_MS) {
       lastFoodInput = now;
+      dropFood(screen);
     }
     return true;
   };
 
   const feed = () => {
+    const now = performance.now();
+    if (now - lastFoodInput < FOOD_INPUT_INTERVAL_MS) return;
+    lastFoodInput = now;
+
     const { innerWidth: width, innerHeight: height } = window;
     const center = { x: width / 2, y: height / 2 };
-    let closest: PondPoint | null = null;
-    let closestDistance = Infinity;
+    const candidates: (PondPoint & { distanceSquared: number })[] = [];
     // Sample around the viewport centre, where the pond can be covered by page content.
     const spacing = 24;
     for (let y = center.y % spacing; y < height; y += spacing) {
       for (let x = center.x % spacing; x < width; x += spacing) {
-        const distance = (x - center.x) ** 2 + (y - center.y) ** 2;
-        if (distance >= closestDistance) continue;
-        const screen = { x, y };
-        if (!validWater(screen) || !ownsPoint(screen)) continue;
-        closest = screen;
-        closestDistance = distance;
+        candidates.push({ x, y, distanceSquared: (x - center.x) ** 2 + (y - center.y) ** 2 });
       }
     }
-    if (closest) {
-      splash(closest);
-      dropFood(closest);
-    }
+    candidates.sort((a, b) => a.distanceSquared - b.distanceSquared);
+    const closest = candidates.find((screen) => validWater(screen) && ownsPoint(screen));
+    // shortcut: silent no-op when page content covers all visible water; add feedback if that viewport ever occurs
+    if (!closest) return;
+    const screen = { x: closest.x, y: closest.y };
+    splash(screen);
+    dropFood(screen);
   };
 
   const move = (event: PointerEvent) => {
