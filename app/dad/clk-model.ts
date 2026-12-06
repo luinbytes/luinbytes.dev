@@ -510,7 +510,7 @@ export function buildClk(): ClkModel {
   const chrome = new THREE.MeshStandardMaterial({ ...CLK_MATERIALS.chrome, side: THREE.DoubleSide });
   const glossTrim = new THREE.MeshPhysicalMaterial({ ...CLK_MATERIALS.glossBlackTrim, clearcoat: 1, clearcoatRoughness: 0.03, side: THREE.DoubleSide });
   const wheelFinish = new THREE.MeshPhysicalMaterial({ ...CLK_MATERIALS.glossBlackTrim, clearcoat: 1, clearcoatRoughness: 0.04 });
-  const indicatorLens = new THREE.MeshPhysicalMaterial({ color: "#cfd6da", roughness: 0.05, metalness: 0.2, clearcoat: 1 });
+  const indicatorLens = new THREE.MeshPhysicalMaterial({ color: "#3b4046", roughness: 0.08, metalness: 0.1, clearcoat: 1 });
   const reflector = new THREE.MeshStandardMaterial({ color: "#c9cdd1", metalness: 1, roughness: 0.18, side: THREE.DoubleSide, emissive: "#fff3dc", emissiveIntensity: 0 });
   // Transmission is too expensive for phones; a thin transparent clearcoat layer gives the lens glint instead.
   const lens = new THREE.MeshPhysicalMaterial({ color: CLK_MATERIALS.headlightLens.color, roughness: CLK_MATERIALS.headlightLens.roughness, transparent: true, opacity: 0.14, clearcoat: 1, side: THREE.DoubleSide, depthWrite: false });

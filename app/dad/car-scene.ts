@@ -149,7 +149,7 @@ export function startCarScene({ host, canvas, context, reduced, paint, headlight
     const vertical = THREE.MathUtils.degToRad(camera.fov);
     const horizontal = 2 * Math.atan(Math.tan(vertical / 2) * camera.aspect);
     const halfDiagonal = Math.hypot(CLK_DIMENSIONS.length / 2, CLK_DIMENSIONS.width / 2);
-    distance = 1.32 * Math.max(halfDiagonal / Math.tan(horizontal / 2), 1.05 / Math.tan(vertical / 2));
+    distance = 1.2 * Math.max(halfDiagonal / Math.tan(horizontal / 2), 1.05 / Math.tan(vertical / 2));
     camera.updateProjectionMatrix();
     invalidate();
   }
