@@ -45,3 +45,6 @@ yarn-error.log*
 
 # typescript
 *.tsbuildinfo
+
+# /dad birthday note plaintext: only the sealed copy is committed
+/app/dad/note.local.json
