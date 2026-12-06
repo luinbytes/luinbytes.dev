@@ -2,6 +2,7 @@ import type { ComponentType } from "react";
 import siteConfig from "@/site.config.json";
 import Home from "./page";
 import PrivacyPage from "./privacy/page";
+import DadPage from "./dad/page";
 import NotFound from "./not-found";
 
 type RouteMetadata = {
@@ -17,8 +18,8 @@ type RouteMetadata = {
 };
 
 export type SiteRoute = {
-  path: "/" | "/privacy" | "/404";
-  output: "index.html" | "privacy.html" | "404.html";
+  path: "/" | "/privacy" | "/dad" | "/404";
+  output: "index.html" | "privacy.html" | "dad.html" | "404.html";
   Component: ComponentType;
   metadata: RouteMetadata;
 };
@@ -46,6 +47,7 @@ const notFoundRoute: SiteRoute = {
 };
 
 const privacyDescription = "Privacy policy for Lu's personal software on luinbytes.dev.";
+const dadDescription = "A birthday note for Dad from Lu.";
 
 export const siteRoutes: readonly SiteRoute[] = [
   { path: "/", output: "index.html", Component: Home, metadata: homeMetadata },
@@ -61,6 +63,21 @@ export const siteRoutes: readonly SiteRoute[] = [
       canonical: `${siteConfig.siteUrl}/privacy`,
       ...shareCard,
       noindex: true,
+    },
+  },
+  {
+    path: "/dad",
+    output: "dad.html",
+    Component: DadPage,
+    metadata: {
+      title: "Happy Birthday, Dad",
+      socialTitle: "Happy Birthday, Dad",
+      description: dadDescription,
+      socialDescription: dadDescription,
+      canonical: `${siteConfig.siteUrl}/dad`,
+      ...shareCard,
+      noindex: true,
+      themeColor: { light: "#0b0b0c", dark: "#0b0b0c" },
     },
   },
   notFoundRoute,
