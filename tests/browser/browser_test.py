@@ -448,6 +448,8 @@ class DevelopmentRoutingTests(BrowserTestCase):
             ("/pip.html", 404, "entry-not-found.tsx"),
             ("/privacy", 200, "entry-privacy.tsx"),
             ("/privacy.html", 200, "entry-privacy.tsx"),
+            ("/dad", 200, "entry-dad.tsx"),
+            ("/dad.html", 200, "entry-dad.tsx"),
             ("/missing.html", 404, "entry-not-found.tsx"),
             ("/nested/missing.file", 404, "entry-not-found.tsx"),
         ):
@@ -478,7 +480,7 @@ class SecurityBoundaryTests(BrowserTestCase):
 
         browser = self.playwright.chromium.launch()
         self.addCleanup(browser.close)
-        for path in ("/", "/privacy", "/missing/nested/page"):
+        for path in ("/", "/privacy", "/dad", "/missing/nested/page"):
             with self.subTest(path=path):
                 context = browser.new_context(reduced_motion="reduce")
                 try:
