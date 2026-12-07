@@ -8,7 +8,7 @@ const projectRoot = fileURLToPath(new URL('..', import.meta.url));
 const { siteUrl } = JSON.parse(fs.readFileSync(path.join(projectRoot, 'site.config.json'), 'utf8'));
 const outputPath = path.join(projectRoot, 'public/sitemap.xml');
 
-// /privacy and /dad are noindex in app/routes.tsx; include them if that changes.
+// /privacy is noindex in app/routes.tsx; include it if that changes.
 const staticPages = [''];
 
 function generateSitemap() {
