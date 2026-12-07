@@ -618,6 +618,55 @@ export function buildDetails() {
         }
       }
 
+      // Number plates: Dad's registration on a standard 520 x 111 mm plate, white front, yellow rear.
+      if (typeof document !== "undefined") {
+        const plateMaterial = (background: string) => {
+          const canvas = document.createElement("canvas");
+          const scale = 3; // px per mm
+          canvas.width = 520 * scale;
+          canvas.height = 111 * scale;
+          const context = canvas.getContext("2d");
+          if (!context) return null;
+          context.scale(scale, scale);
+          context.fillStyle = background;
+          context.beginPath();
+          context.roundRect(0, 0, 520, 111, 5);
+          context.fill();
+          drawRegistration(context);
+          const texture = new THREE.CanvasTexture(canvas);
+          texture.colorSpace = THREE.SRGBColorSpace;
+          texture.anisotropy = 8; // read at three-quarter angles
+          textures.push(texture);
+          return new THREE.MeshStandardMaterial({ map: texture, metalness: 0, roughness: 0.45, alphaTest: 0.5 });
+        };
+        // Front: flat on the gloss black holder, 1.5 mm proud of its face; a standard plate overhangs it a little.
+        const frontPlate = plateMaterial("#f4f4f1");
+        if (frontPlate) meshes.push(new THREE.Mesh(orient(new THREE.PlaneGeometry(0.52, 0.111), plinthAt.p, plinthAt.n, 0.0095), frontPlate));
+        // Rear: bent to the recess floor's curve, 2 mm proud of it, centred in the opening the handle bar leaves.
+        const rearPlate = plateMaterial("#f7d117");
+        if (rearPlate) {
+          const surface = (a: number, y: number) => {
+            const p = tail(Math.abs(a), y);
+            return new THREE.Vector3(p[0], p[1], Math.sign(a) * p[2]);
+          };
+          const plane = new THREE.PlaneGeometry(0.52, 0.111, 24, 4);
+          const position = plane.getAttribute("position");
+          const normals = plane.getAttribute("normal");
+          for (let i = 0; i < position.count; i += 1) {
+            // Plane x runs to the viewer's right from behind, the car's right (-z), so a = -x.
+            const a = -position.getX(i);
+            const y = 0.765 + position.getY(i);
+            const p = surface(a, y);
+            const n = surface(a - 0.005, y).sub(surface(a + 0.005, y)).cross(surface(a, y + 0.005).sub(surface(a, y - 0.005))).normalize();
+            if (n.dot(p.clone().sub(new THREE.Vector3(2.3, 0.55, 0))) < 0) n.negate();
+            p.addScaledVector(n, -0.014);
+            position.setXYZ(i, p.x, p.y, p.z);
+            normals.setXYZ(i, n.x, n.y, n.z);
+          }
+          meshes.push(new THREE.Mesh(plane, rearPlate));
+        }
+      }
+
       return {
         groups,
         meshes,
@@ -627,6 +676,79 @@ export function buildDetails() {
       };
     },
   };
+}
+
+// Registration in DVLA layout, in mm on the 520 x 111 plate: 79 x 50 mm characters, 14 mm stroke, 11 mm between
+// characters, 33 mm between the groups, the whole line centred. Glyphs are centrelines in a 50 x 79 cell (y down),
+// stroked 14 mm with mitred corners and clipped to the cell, for the Charles Wright 2001 look without a font.
+const REGISTRATION = "M666 NRB";
+const GLYPHS: Record<string, (c: CanvasRenderingContext2D) => void> = {
+  M: (c) => {
+    c.moveTo(7, 90);
+    c.lineTo(7, 7);
+    c.lineTo(25, 48);
+    c.lineTo(43, 7);
+    c.lineTo(43, 90);
+  },
+  N: (c) => {
+    c.moveTo(7, 90);
+    c.lineTo(7, 7);
+    c.lineTo(43, 72);
+    c.lineTo(43, -10);
+  },
+  "6": (c) => {
+    c.moveTo(7, 54);
+    c.lineTo(7, 25);
+    c.arc(25, 25, 18, Math.PI, (Math.PI * 11) / 6);
+    c.roundRect(7, 36, 36, 36, 16);
+  },
+  R: (c) => {
+    c.moveTo(7, -10);
+    c.lineTo(7, 90);
+    c.moveTo(7, 7);
+    c.arcTo(43, 7, 43, 42, 15);
+    c.arcTo(43, 42, 7, 42, 15);
+    c.lineTo(7, 42);
+    c.moveTo(24, 42);
+    c.lineTo(46, 86);
+  },
+  B: (c) => {
+    c.moveTo(7, -10);
+    c.lineTo(7, 90);
+    c.moveTo(7, 7);
+    c.arcTo(41, 7, 41, 38.5, 13);
+    c.arcTo(41, 38.5, 7, 38.5, 13);
+    c.lineTo(7, 38.5);
+    c.moveTo(7, 38.5);
+    c.arcTo(43, 38.5, 43, 72, 14);
+    c.arcTo(43, 72, 7, 72, 14);
+    c.lineTo(7, 72);
+  },
+};
+
+function drawRegistration(c: CanvasRenderingContext2D) {
+  c.strokeStyle = "#111";
+  c.lineWidth = 14;
+  c.lineJoin = "miter";
+  c.miterLimit = 10;
+  c.lineCap = "butt";
+  let x = (520 - (7 * 50 + 5 * 11 + 33)) / 2;
+  for (const character of REGISTRATION) {
+    if (character === " ") {
+      x += 33 - 11;
+      continue;
+    }
+    c.save();
+    c.translate(x, (111 - 79) / 2);
+    c.beginPath();
+    c.rect(0, 0, 50, 79);
+    c.clip();
+    c.beginPath();
+    GLYPHS[character](c);
+    c.stroke();
+    c.restore();
+    x += 50 + 11;
+  }
 }
 
 /** First grid column (u) on row v whose point passes the test. */
