@@ -3,7 +3,7 @@ name: Check site
 on:
   workflow_call:
   pull_request:
-    branches: ["master"]
+    branches: ["master", "nightly"]
 
 permissions:
   contents: read
