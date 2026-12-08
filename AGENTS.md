@@ -55,6 +55,7 @@ The default branch is `master`. Pushes to `master` run checks, then build and de
 
 Follow [.github/WORKFLOW.md](.github/WORKFLOW.md), Lu's one workflow for every repo. This repo's values:
 
-- Release and integration branch: `master`. Open PRs against `master`.
+- Release branch: `master`. Integration branch: `nightly`. Open PRs against `nightly`.
 - Required CI checks: `verify`.
+- Changelog: none yet.
 <!-- workflow:end -->
