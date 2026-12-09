@@ -80,15 +80,15 @@ Pushes to `master`, manual runs, and the daily schedule deploy the static export
 through GitHub Pages.
 Before the artifact build, deployment runs the dependency audit, lint, and unit
 tests, and the build job runs the production build. The production browser
-suite runs only in `.github/workflows/checks.yml` on pull requests, which cover
-the same code that reaches `master`. A failed or cancelled verification
-prevents the artifact build and deployment.
+suite runs only in `.github/workflows/checks.yml` on pull requests into
+`master` or `nightly`. A failed or cancelled verification prevents the artifact
+build and deployment.
 
 Verification and artifact build both check out the event's immutable
 `github.sha`, including when a branch advances during a run. Pull requests
 verify their synthetic merge commit; deployment verifies the commit for its
-push, manual run, or scheduled run. Browser coverage for deployed code comes
-from the pull request that brought it to `master`.
+push, manual run, or scheduled run, independent of any earlier PR result. A
+direct push to `master` deploys without the browser suite.
 
 Successful local checks do not establish a successful Actions run. Runner
 availability, billing, and the Pages environment can still prevent deployment.
