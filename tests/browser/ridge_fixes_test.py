@@ -1,4 +1,4 @@
-"""Regression tests for the Ridge review fixes (F1). Stops are addressed by index, not name."""
+"""Regression tests for the Ridge review fixes. Stops are addressed by index, not name."""
 
 import os
 import re
@@ -35,6 +35,36 @@ CHECK_STOP_FOCUS = """(i) => {
     if (!hit || !el.contains(hit)) problems.push(`${name}: covered by ${hit && hit.tagName}`);
   }
   return { checked: targets.length, problems };
+}"""
+
+# Measure text boxes after scrollport clipping, before the fixed chrome can cover them.
+CHECK_CHROME_OVERLAP = """(end) => {
+  const stop = document.querySelector('main section:not([inert])');
+  stop.scrollTop = end ? stop.scrollHeight : 0;
+  const chrome = [...document.querySelectorAll('header, nav')];
+  const overlaps = [];
+  for (const el of document.querySelectorAll('[data-home] *')) {
+    if (el.closest('header, nav') || !el.checkVisibility({ opacityProperty: true, visibilityProperty: true })) continue;
+    const label = [...el.childNodes].filter((node) => node.nodeType === Node.TEXT_NODE)
+      .map((node) => node.textContent.trim()).join(' ').trim();
+    if (!label) continue;
+    const box = el.getBoundingClientRect();
+    if (box.right <= 0 || box.left >= innerWidth) continue;
+    let top = Math.max(0, box.top);
+    let bottom = Math.min(innerHeight, box.bottom);
+    for (let parent = el.parentElement; parent; parent = parent.parentElement) {
+      if (getComputedStyle(parent).overflowY === 'visible') continue;
+      const edge = parent.getBoundingClientRect().top + parent.clientTop;
+      top = Math.max(top, edge);
+      bottom = Math.min(bottom, edge + parent.clientHeight);
+    }
+    if (top >= bottom) continue;
+    for (const bar of chrome) {
+      const edge = bar.getBoundingClientRect();
+      if (top < edge.bottom && bottom > edge.top) overlaps.push(`${label} overlaps ${bar.localName}`);
+    }
+  }
+  return overlaps;
 }"""
 
 
@@ -119,6 +149,19 @@ class RidgeFixesTests(unittest.TestCase):
                       return last.getBoundingClientRect().bottom <= document.querySelector('nav').getBoundingClientRect().top + 0.5;
                     }""", index)
                     self.assertTrue(clear)
+
+    def test_short_viewport_chrome_clears_text_at_rest_and_scroll_end(self) -> None:
+        for width, height in SHORT_VIEWPORTS:
+            for scheme in ("dark", "light"):
+                page = self.new_page(viewport={"width": width, "height": height}, is_mobile=True, has_touch=True,
+                                     color_scheme=scheme, reduced_motion="reduce")
+                self.goto_home(page)
+                page.evaluate("() => document.fonts.ready")
+                for index in range(4):
+                    self.walk(page, index)
+                    for end in (False, True):
+                        with self.subTest(viewport=f"{width}x{height}", scheme=scheme, stop=index, end=end):
+                            self.assertEqual(page.evaluate(CHECK_CHROME_OVERLAP, end), [])
 
     def test_wheel_scrolls_a_tall_stop_instead_of_walking(self) -> None:
         page = self.new_page(viewport={"width": 844, "height": 390}, reduced_motion="reduce")
