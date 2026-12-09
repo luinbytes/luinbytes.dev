@@ -1,10 +1,6 @@
-import { domAnimation, LazyMotion } from "framer-motion";
-import { SignalDesk } from "@/components/concepts/signal-desk/signal-desk";
+import { RidgeHome } from "@/components/ridge/ridge-home";
+import { githubData } from "@/lib/github-data";
 
 export default function Home() {
-  return (
-    <LazyMotion features={domAnimation}>
-      <SignalDesk />
-    </LazyMotion>
-  );
+  return <RidgeHome data={githubData} />;
 }

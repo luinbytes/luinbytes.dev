@@ -2,7 +2,6 @@ import { readFile } from "node:fs/promises";
 import { fileURLToPath, URL } from "node:url";
 import { defineConfig, type Plugin } from "vite";
 import react from "@vitejs/plugin-react";
-import tailwindcss from "@tailwindcss/vite";
 
 function prerenderDevelopment(): Plugin {
   return {
@@ -35,7 +34,7 @@ export default defineConfig(({ isSsrBuild }) => ({
   appType: "mpa",
   base: "/",
   define: { "import.meta.env.BUILD_YEAR": JSON.stringify(new Date().getFullYear()) },
-  plugins: [react(), tailwindcss(), prerenderDevelopment()],
+  plugins: [react(), prerenderDevelopment()],
   resolve: { alias: { "@": fileURLToPath(new URL("./", import.meta.url)) } },
   build: {
     outDir: isSsrBuild ? ".prerender" : "out",

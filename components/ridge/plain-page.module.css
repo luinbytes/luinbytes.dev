@@ -1,0 +1,70 @@
+/* Static pages (privacy, 404) in the Ridge look, without the canvas. */
+.page {
+  min-height: 100dvh;
+  padding: max(22px, env(safe-area-inset-top)) max(5vw, 16px, env(safe-area-inset-right)) max(48px, env(safe-area-inset-bottom)) max(5vw, 16px, env(safe-area-inset-left));
+  background:
+    linear-gradient(to bottom, transparent 55%, var(--line) 55.2%, transparent 55.4%),
+    var(--bg);
+  background-attachment: fixed;
+}
+
+.skip {
+  position: fixed;
+  left: 16px;
+  top: -60px;
+  z-index: 20;
+  padding: 8px 14px;
+  border-radius: 8px;
+  color: var(--bg);
+  background: var(--ink);
+  text-decoration: none;
+}
+.skip:focus { top: 16px; }
+
+.mark {
+  color: var(--ink);
+  font-size: 20px;
+  font-weight: 700;
+  letter-spacing: -.03em;
+  text-decoration: none;
+}
+
+.main { width: min(100%, 40rem); margin-top: 72px; }
+.main:focus { outline: none; }
+
+.title {
+  margin: 0;
+  font-size: clamp(48px, 9vw, 104px);
+  font-weight: 800;
+  font-stretch: 112%;
+  line-height: .9;
+  letter-spacing: -.04em;
+  text-wrap: balance;
+}
+
+.updated, .lede { margin: 16px 0 0; color: var(--dim); font-size: 14px; font-stretch: 95%; }
+.lede { font-size: 18px; }
+
+.card {
+  margin-top: 36px;
+  padding: clamp(20px, 4vw, 32px);
+  border: 1px solid var(--line);
+  border-radius: 12px;
+  background: var(--glass2);
+}
+.card p { margin: 0; color: var(--dim); line-height: 1.7; }
+.card > p { margin-bottom: 24px; }
+.card section + section { margin-top: 24px; }
+.card h2 { margin: 0 0 6px; font-size: 16px; font-weight: 650; }
+.card a { color: var(--accent); text-underline-offset: 3px; }
+
+.home {
+  display: inline-block;
+  margin-top: 32px;
+  padding: 5px 14px;
+  border: 1px solid var(--ink);
+  border-radius: 99px;
+  color: var(--ink);
+  text-decoration: none;
+}
+.code { font-family: var(--font-num); font-size: 12px; letter-spacing: .06em; color: var(--dim); }
