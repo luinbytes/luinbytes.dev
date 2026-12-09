@@ -46,14 +46,14 @@ export function ridgeHeadline(data: GithubData): { lead: string; total: string; 
 
 /** "8 Dec" for the week that starts `week` weeks after the calendar start. */
 export function weekLabel(start: string, week: number): string {
-  const [year, month, day] = start.split("-").map(Number);
-  return new Date(year, month - 1, day + week * 7).toLocaleDateString("en-GB", { day: "numeric", month: "short" });
+  const date = new Date(start);
+  date.setUTCDate(date.getUTCDate() + week * 7);
+  return date.toLocaleDateString("en-GB", { timeZone: "UTC", day: "numeric", month: "short" });
 }
 
-/** "8 Dec 2026" for an ISO calendar date, with no time zone maths. */
+/** "8 Dec 2026" for the UTC calendar date of an ISO date or timestamp. */
 export function shortDate(isoDate: string, withYear = false): string {
-  const [year, month, day] = isoDate.split("-").map(Number);
-  return new Date(year, month - 1, day).toLocaleDateString("en-GB", { day: "numeric", month: "short", ...(withYear && { year: "numeric" }) });
+  return new Date(isoDate).toLocaleDateString("en-GB", { timeZone: "UTC", day: "numeric", month: "short", ...(withYear && { year: "numeric" }) });
 }
 
 /**
