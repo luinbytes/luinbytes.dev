@@ -542,14 +542,15 @@ class ProductionTests(unittest.TestCase):
                 policy = page.locator('meta[http-equiv="Content-Security-Policy"]').get_attribute("content")
                 header_policy = self.request(path)[1]["Content-Security-Policy"]
                 for csp in (policy, header_policy):
+                    directives = {directive.strip() for directive in csp.split(";")}
                     # GitHub's REST API is the only origin outside 'self', and only for connections.
-                    self.assertIn("connect-src 'self' https://api.github.com;", csp)
+                    self.assertIn("connect-src 'self' https://api.github.com", directives)
                     self.assertEqual(re.findall(r"https?://[^\s;]+", csp), ["https://api.github.com"])
                     self.assertNotIn("'unsafe-inline'", csp)
-                    self.assertIn("require-trusted-types-for 'script'", csp)
-                    self.assertIn("img-src 'self';", csp)
-                    self.assertIn("media-src 'none';", csp)
-                    self.assertIn("manifest-src 'none';", csp)
+                    self.assertIn("require-trusted-types-for 'script'", directives)
+                    self.assertIn("img-src 'self'", directives)
+                    self.assertIn("media-src 'none'", directives)
+                    self.assertIn("manifest-src 'none'", directives)
                     self.assertNotIn("upgrade-insecure-requests", csp)
                 page.wait_for_function("""() =>
                     window.cspViolations.has('require-trusted-types-for') &&
