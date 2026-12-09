@@ -201,6 +201,14 @@ class ProductionTests(unittest.TestCase):
             return [...document.fonts].some(font =>
                 font.family === 'Mona Sans Variable' && font.status === 'loaded');
         }"""))
+        # Walk every stop and the palette after the live repo swap, so runtime styling runs under the policy.
+        expect(page.locator("[data-repos='live']")).to_have_count(1)
+        for stop in ("activity", "projects", "contact", "home"):
+            page.evaluate("stop => { location.hash = stop; }", stop)
+            expect(page.locator(f"#{stop}")).to_be_attached()
+        page.keyboard.press("Control+k")
+        expect(page.get_by_role("dialog", name="Go anywhere")).to_be_visible()
+        page.keyboard.press("Escape")
         self.assertEqual(page.evaluate("window.cspViolations"), [])
         self.assertEqual(console_errors, [])
 
@@ -477,7 +485,7 @@ class ProductionTests(unittest.TestCase):
         self.assertEqual(tuple(int.from_bytes(png[i:i+4], "big") for i in (16, 20)), (1200, 630))
         self.assertLess(len(png), 5 * 1024 * 1024)
 
-    def test_export_blocks_inline_scripts_and_external_connections(self) -> None:
+    def test_export_blocks_inline_scripts_styles_and_external_connections(self) -> None:
         def serve_without_policy_header(route):
             response = route.fetch()
             headers = dict(response.headers)
@@ -501,23 +509,32 @@ class ProductionTests(unittest.TestCase):
                     const script = document.createElement('script');
                     script.textContent = 'window.inlineScriptRan = true';
                     document.body.append(script);
+                    const style = document.createElement('style');
+                    style.textContent = 'body { outline: 7px solid red; }';
+                    document.head.append(style);
+                    const inlineStyleApplied = getComputedStyle(document.body).outlineWidth === '7px';
                     const connectionBlocked = await fetch('https://blocked.invalid/probe').then(
                         () => false, () => true
                     );
                     const githubAllowed = await fetch('https://api.github.com/users/luinbytes/repos').then(
                         (response) => response.ok, () => false
                     );
-                    return { ran: window.inlineScriptRan === true, connectionBlocked, githubAllowed };
+                    return { ran: window.inlineScriptRan === true, inlineStyleApplied, connectionBlocked, githubAllowed };
                 }""")
-                self.assertEqual(result, {"ran": False, "connectionBlocked": True, "githubAllowed": True})
+                self.assertEqual(result, {
+                    "ran": False, "inlineStyleApplied": False, "connectionBlocked": True, "githubAllowed": True,
+                })
                 policy = page.locator('meta[http-equiv="Content-Security-Policy"]').get_attribute("content")
                 header_policy = self.request(path)[1]["Content-Security-Policy"]
                 for csp in (policy, header_policy):
                     # GitHub's REST API is the only origin outside 'self', and only for connections.
                     self.assertIn("connect-src 'self' https://api.github.com;", csp)
                     self.assertEqual(re.findall(r"https?://[^\s;]+", csp), ["https://api.github.com"])
+                    self.assertNotIn("'unsafe-inline'", csp)
+                    self.assertIn("upgrade-insecure-requests", csp)
                 page.wait_for_function("""() =>
                     window.cspViolations.has('script-src-elem') &&
+                    window.cspViolations.has('style-src-elem') &&
                     window.cspViolations.has('connect-src')
                 """)
 
