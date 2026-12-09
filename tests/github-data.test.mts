@@ -15,8 +15,8 @@ import {
   type GithubData,
 } from "../lib/github-data.ts";
 import { isValidGithubSnapshot } from "../scripts/validate-github-data.mts";
-import { REPO_COUNT, repoFromGraphql, reposFromRest, restReposUrl, selectRepos, type Repo } from "../lib/github-repos.ts";
-import { CACHE_KEY, CACHE_MS, loadLiveRepos } from "../components/ridge/live-repos.ts";
+import { REPO_COUNT, isValidRepoList, repoFromGraphql, reposFromRest, restReposUrl, selectRepos, type Repo } from "../lib/github-repos.ts";
+import { CACHE_KEY, CACHE_MS, COOLDOWN_KEY, MAX_COOLDOWN_MS, MIN_COOLDOWN_MS, cooldownMs, loadLiveRepos } from "../components/ridge/live-repos.ts";
 
 function fixture(start: string, days: number[]): GithubData {
   return {
@@ -443,7 +443,7 @@ test("live repos fall back to the snapshot on errors, rate limits, timeouts and 
     const result = loadLiveRepos("luinbytes", { fetch, storage });
     if (response === "hang") t.mock.timers.tick(5000);
     assert.equal(await result, null, name);
-    assert.equal(store.size, 0, `${name} caches nothing`);
+    assert.equal(store.has(CACHE_KEY), false, `${name} caches nothing`);
   }
 });
 
@@ -453,4 +453,81 @@ test("live repos still load when storage throws or holds a corrupt entry", async
     assert.equal((await loadLiveRepos("luinbytes", { fetch, storage, now: () => 2 }))?.length, 14);
     assert.equal(new Headers(calls[0].init.headers).get("If-None-Match"), null);
   }
+});
+
+// List-level rules shared by the snapshot validator, the REST client and the session cache.
+
+const fourteen = () => selectRepos(sixteen) as Repo[];
+const renamed = (repo: Repo, name: string): Repo => ({ ...repo, name, url: `https://github.com/luinbytes/${name}` });
+const badLists: [string, unknown[]][] = [
+  ["a duplicate name", [fourteen()[0], ...fourteen().slice(0, 13)]],
+  ["a duplicate name in another case", [fourteen()[0], renamed(fourteen()[1], fourteen()[0].name.toUpperCase())]],
+  ["a slash in the name", [renamed(fourteen()[0], "luinbytes/repo-0")]],
+  ["a rolled-over date", [{ ...fourteen()[0], pushedAt: "2025-02-29T00:00:00Z" }]],
+  ["more than 14 entries", [...fourteen(), renamed({ ...fourteen()[13], pushedAt: "2000-01-01T00:00:00Z" }, "repo-extra")]],
+];
+
+test("repo lists reject duplicates, slashes, rolled-over dates and more than 14 entries", () => {
+  assert.equal(isValidRepoList(fourteen(), "luinbytes"), true);
+  for (const [name, repos] of badLists) {
+    assert.equal(isValidRepoList(repos, "luinbytes"), false, name);
+    assert.equal(isValidGithubSnapshot({ ...githubData, repos, totals: { ...githubData.totals, publicRepos: 99 } }), false, `snapshot: ${name}`);
+  }
+});
+
+test("REST validation rejects duplicate names, slashes in names and rolled-over dates", () => {
+  const ok = sixteen.map((repo) => restItem(repo));
+  const first = sixteen[0] as Repo;
+  assert.equal(reposFromRest([...ok, restItem(first)], "luinbytes"), null, "duplicate");
+  assert.equal(reposFromRest([...ok, restItem(renamed(first, "a/b"))], "luinbytes"), null, "slash");
+  assert.equal(reposFromRest([...ok, restItem({ ...first, pushedAt: "2025-02-29T00:00:00Z" })], "luinbytes"), null, "2025-02-29");
+  assert.equal(reposFromRest([...ok, restItem({ ...first, pushedAt: "2025-01-01T00:00:00+00:00" })], "luinbytes"), null, "offset");
+  assert.equal(reposFromRest(ok, "luinbytes")?.length, REPO_COUNT, "a 16-repo body selects 14");
+});
+
+test("a malformed cache is ignored, so a failed refresh keeps the snapshot", async () => {
+  for (const [name, repos] of badLists) {
+    const { storage } = memoryStorage({ [CACHE_KEY]: JSON.stringify({ savedAt: 1, etag: 'W/"old"', repos }) });
+    const { fetch, calls } = fakeFetch([new TypeError("Failed to fetch")]);
+    assert.equal(await loadLiveRepos("luinbytes", { fetch, storage, now: () => 2 }), null, name);
+    assert.equal(calls.length, 1, `${name}: the bad entry does not answer`);
+    assert.equal(new Headers(calls[0].init.headers).get("If-None-Match"), null, `${name}: nor lend its ETag`);
+  }
+});
+
+test("a rate limit starts a cooldown that skips requests until it ends", async () => {
+  const { storage, store } = memoryStorage();
+  let clock = 1_000_000;
+  const now = () => clock;
+  const { fetch, calls } = fakeFetch([
+    new Response("", { status: 429, headers: { "Retry-After": "120" } }),
+    new Response(restBody(), { status: 200 }),
+  ]);
+  assert.equal(await loadLiveRepos("luinbytes", { fetch, storage, now }), null);
+  assert.equal(JSON.parse(store.get(COOLDOWN_KEY) ?? "0"), clock + 120_000);
+  clock += 119_999;
+  assert.equal(await loadLiveRepos("luinbytes", { fetch, storage, now }), null);
+  assert.equal(calls.length, 1, "no request during the cooldown");
+  clock += 1;
+  assert.equal((await loadLiveRepos("luinbytes", { fetch, storage, now }))?.length, REPO_COUNT);
+  assert.equal(calls.length, 2);
+});
+
+test("the cooldown comes from Retry-After, else X-RateLimit-Reset, within a minute and an hour", () => {
+  const now = 1_700_000_000_000;
+  const wait = (headers: Record<string, string>) => cooldownMs(new Headers(headers), now);
+  assert.equal(wait({ "Retry-After": "300", "X-RateLimit-Reset": String(now / 1000 + 900) }), 300_000);
+  assert.equal(wait({ "Retry-After": new Date(now + 600_000).toUTCString() }), 600_000);
+  assert.equal(wait({ "X-RateLimit-Reset": String(now / 1000 + 900) }), 900_000);
+  assert.equal(wait({ "X-RateLimit-Reset": String(now / 1000 + 86_400) }), MAX_COOLDOWN_MS);
+  assert.equal(wait({ "X-RateLimit-Reset": String(now / 1000 - 10) }), MIN_COOLDOWN_MS);
+  assert.equal(wait({ "Retry-After": "soon" }), MIN_COOLDOWN_MS);
+  assert.equal(wait({}), MIN_COOLDOWN_MS);
+});
+
+test("a cooldown beyond the cap is not trusted", async () => {
+  const { storage } = memoryStorage({ [COOLDOWN_KEY]: String(2 + MAX_COOLDOWN_MS + 1) });
+  const { fetch, calls } = fakeFetch([new Response(restBody(), { status: 200 })]);
+  assert.equal((await loadLiveRepos("luinbytes", { fetch, storage, now: () => 2 }))?.length, REPO_COUNT);
+  assert.equal(calls.length, 1);
 });

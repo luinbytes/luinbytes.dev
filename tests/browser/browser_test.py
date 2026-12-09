@@ -43,7 +43,8 @@ def fulfill_github(route, repos=None, status=200, headers=None, body=None) -> No
         } for repo in (SNAPSHOT["repos"] if repos is None else repos)])
     route.fulfill(status=status, content_type="application/json", body=body, headers={
         "Access-Control-Allow-Origin": "*",
-        "Access-Control-Expose-Headers": "ETag",
+        # GitHub exposes these to page scripts; the client reads them for its ETag and rate-limit cooldown.
+        "Access-Control-Expose-Headers": "ETag, Retry-After, X-RateLimit-Reset",
         **(headers or {}),
     })
 
