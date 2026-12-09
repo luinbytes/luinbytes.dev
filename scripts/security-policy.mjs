@@ -1,8 +1,8 @@
 export const contentSecurityPolicy = [
   "default-src 'self'",
   "script-src 'self'",
-  "style-src 'self' 'unsafe-inline'",
-  "img-src 'self' data: blob:",
+  "style-src 'self'",
+  "img-src 'self'",
   "font-src 'self'",
   "connect-src 'self' https://api.github.com",
   "object-src 'none'",
@@ -10,4 +10,7 @@ export const contentSecurityPolicy = [
   "form-action 'none'",
   "frame-src 'none'",
   "worker-src 'none'",
+  "manifest-src 'none'",
+  "media-src 'none'",
+  "require-trusted-types-for 'script'",
 ].join("; ");
