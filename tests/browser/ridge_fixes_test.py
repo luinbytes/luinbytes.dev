@@ -9,7 +9,7 @@ from pathlib import Path
 
 from playwright.sync_api import Page, expect, sync_playwright
 
-from browser_test import test_port, wait_for_preview
+from browser_test import GITHUB_API, SNAPSHOT, fulfill_github, stub_github_api, test_port, wait_for_preview
 
 SHORT_VIEWPORTS = ((844, 390), (667, 375), (568, 320))
 
@@ -100,6 +100,7 @@ class RidgeFixesTests(unittest.TestCase):
     def new_page(self, **options) -> Page:
         page = self.browser.new_page(**options)
         self.addCleanup(page.close)
+        stub_github_api(page)
         return page
 
     def goto_home(self, page: Page, fragment: str = "") -> None:
@@ -334,6 +335,119 @@ class RidgeFixesTests(unittest.TestCase):
         page.wait_for_function("() => window.waypointClicks.length === 3")
         self.assertEqual(page.evaluate("window.waypointClicks"), [False, False, True])
         expect(page.locator('main section[data-stop="2"]:not([inert])')).to_have_count(1)
+
+
+    # Live repo list (GitHub REST, refreshed after mount). Routes registered here override the default stub.
+
+    def console_errors(self, page: Page) -> list:
+        """Page errors and console errors, minus Chromium's own network log line for a non-2xx GitHub answer:
+        the browser writes that for every failed fetch and page code cannot suppress it."""
+        errors = []
+
+        def on_console(message) -> None:
+            browser_network_log = (
+                message.text.startswith("Failed to load resource: the server responded with a status of")
+                and message.location.get("url", "").startswith("https://api.github.com/")
+            )
+            if message.type == "error" and not browser_network_log:
+                errors.append(message.text)
+        page.on("pageerror", lambda error: errors.append(str(error)))
+        page.on("console", on_console)
+        return errors
+
+    def repo_names(self, page: Page) -> list:
+        return page.locator("[data-repo]").evaluate_all("rows => rows.map((row) => row.dataset.repo)")
+
+    def test_live_repos_replace_the_snapshot_in_projects_and_the_palette(self) -> None:
+        page = self.new_page(reduced_motion="reduce")
+        errors = self.console_errors(page)
+        fresh = {
+            "name": "fresh-repo", "description": "<img src=x onerror=alert(1)> new", "language": "Zig",
+            "pushedAt": "2099-01-01T00:00:00Z", "url": "https://github.com/luinbytes/fresh-repo",
+        }
+        page.route(GITHUB_API, lambda route: fulfill_github(route, [fresh, *SNAPSHOT["repos"]]))
+        self.goto_home(page, "#projects")
+        expect(page.locator("[data-repos]")).to_have_attribute("data-repos", "live")
+        names = [fresh["name"]] + [repo["name"] for repo in SNAPSHOT["repos"][:13]]
+        self.assertEqual(self.repo_names(page), names)
+        # GitHub strings render as text, never markup.
+        expect(page.get_by_text(fresh["description"], exact=True)).to_be_visible()
+        expect(page.locator("[data-repos] img")).to_have_count(0)
+
+        page.keyboard.press("/")
+        palette = page.get_by_role("dialog", name="Go anywhere")
+        palette.get_by_role("combobox").press_sequentially("fresh-repo")
+        expect(palette.get_by_role("option", selected=True).locator("b")).to_have_text("fresh-repo")
+        expect(palette.get_by_role("option").filter(has_text=SNAPSHOT["repos"][13]["name"])).to_have_count(0)
+        self.assertEqual(errors, [])
+
+    def test_live_repos_keep_the_open_repo_and_focus(self) -> None:
+        page = self.new_page(reduced_motion="reduce")
+        pending = []
+        page.route(GITHUB_API, lambda route: pending.append(route))
+        with page.expect_request(GITHUB_API):
+            self.goto_home(page, "#projects")
+        moved = SNAPSHOT["repos"][5]
+        button = page.locator(f'[data-repo="{moved["name"]}"] button')
+        button.click()
+        expect(button).to_have_attribute("aria-expanded", "true")
+        button.focus()
+        # The open repo gets the newest push, so the swap moves its row to the top.
+        live = [{**moved, "pushedAt": "2099-01-01T00:00:00Z"}, *SNAPSHOT["repos"][:5], *SNAPSHOT["repos"][6:]]
+        self.assertEqual(len(pending), 1)
+        fulfill_github(pending[0], live)
+        expect(page.locator("[data-repos]")).to_have_attribute("data-repos", "live")
+        self.assertEqual(self.repo_names(page)[0], moved["name"])
+        expect(button).to_have_attribute("aria-expanded", "true")
+        expect(button).to_be_focused()
+
+    def test_rate_limited_live_repos_keep_the_snapshot_quietly(self) -> None:
+        page = self.new_page(reduced_motion="reduce")
+        errors = self.console_errors(page)
+        page.route(GITHUB_API, lambda route: fulfill_github(
+            route, status=403, body='{"message":"API rate limit exceeded"}',
+            headers={"X-RateLimit-Remaining": "0"},
+        ))
+        self.goto_home(page, "#projects")
+        expect(page.locator("[data-repos]")).to_have_attribute("data-repos", "fallback")
+        self.assertEqual(self.repo_names(page), [repo["name"] for repo in SNAPSHOT["repos"]])
+        self.assertEqual(errors, [])
+
+    def test_slow_live_repos_time_out_to_the_snapshot(self) -> None:
+        page = self.new_page(reduced_motion="reduce")
+        errors = self.console_errors(page)
+        pending = []
+        page.route(GITHUB_API, lambda route: pending.append(route))  # Never answered: the client's 5 s abort ends it.
+        self.goto_home(page, "#projects")
+        expect(page.locator("[data-repos]")).to_have_attribute("data-repos", "fallback", timeout=10_000)
+        self.assertEqual(len(pending), 1)
+        self.assertEqual(self.repo_names(page), [repo["name"] for repo in SNAPSHOT["repos"]])
+        self.assertEqual(errors, [])
+        page.unroute_all(behavior="ignoreErrors")  # Release the request the client already gave up on.
+
+    def test_cached_live_repos_skip_the_request_on_reload(self) -> None:
+        page = self.new_page(reduced_motion="reduce")
+        requests = []
+        def answer(route) -> None:
+            requests.append(route.request.url)
+            fulfill_github(route, headers={"ETag": 'W/"snapshot"'})
+        page.route(GITHUB_API, answer)
+        self.goto_home(page, "#projects")
+        expect(page.locator("[data-repos]")).to_have_attribute("data-repos", "live")
+        page.reload()
+        expect(page.locator("[data-home][data-ready]")).to_have_count(1)
+        expect(page.locator("[data-repos]")).to_have_attribute("data-repos", "live")
+        self.assertEqual(requests, [
+            "https://api.github.com/users/luinbytes/repos?type=owner&sort=pushed&direction=desc&per_page=100",
+        ])
+        cached = page.evaluate("JSON.parse(sessionStorage.getItem('luinbytes:live-repos:v1'))")
+        self.assertEqual(cached["etag"], 'W/"snapshot"')
+
+    def test_prerendered_projects_list_is_the_snapshot(self) -> None:
+        page = self.new_page()
+        html = page.request.get(f"{self.base_url}/").text()
+        self.assertIn('data-repos="snapshot"', html)
+        self.assertEqual(re.findall(r'data-repo="([^"]+)"', html), [repo["name"] for repo in SNAPSHOT["repos"]])
 
 
 if __name__ == "__main__":

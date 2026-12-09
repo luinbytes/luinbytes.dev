@@ -64,6 +64,16 @@ deploys the committed snapshot and logs a warning. Checks and tests use the
 committed snapshot offline. To update that snapshot locally, sign in with `gh`
 and run `npm run data:github`.
 
+The Projects list and the search palette's repo results also refresh live in the
+browser on each visit; contribution stats and the mountains stay on the daily
+rebuild. The page calls GitHub's public REST API without a token
+(`GET https://api.github.com/users/luinbytes/repos?type=owner&sort=pushed&direction=desc&per_page=100`)
+and picks repos with the same code as the snapshot script (`lib/github-repos.ts`).
+It caches the result in `sessionStorage` for 10 minutes and revalidates with the
+stored ETag, so 304 answers do not count against the 60-requests-an-hour limit.
+On a timeout (5 s), rate limit, error or malformed answer it keeps the committed
+snapshot silently.
+
 ## Deployment
 
 Pushes to `master`, manual runs, and the daily schedule deploy the static export

@@ -1,10 +1,11 @@
 import { Search } from "lucide-react";
-import { Fragment, useCallback, useEffect, useMemo, useRef, useState, useSyncExternalStore, type KeyboardEvent as ReactKeyboardEvent, type MouseEvent } from "react";
+import { Fragment, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, useSyncExternalStore, type KeyboardEvent as ReactKeyboardEvent, type MouseEvent } from "react";
 
 import { CommandPalette } from "@/components/command-palette";
 import { useKeyboardHints } from "@/components/use-keyboard-hints";
 import { busiestDay, longestStreak, relativeDay, weeklyTotals, type GithubData } from "@/lib/github-data";
 import { createRidgeRenderer, type RidgeRenderer } from "@/lib/ridge";
+import { startLiveRepos } from "./live-repos";
 import {
   STOPS,
   createWheelGesture,
@@ -66,6 +67,13 @@ export function RidgeHome({ data }: { data: GithubData }) {
   const [stop, setStop] = useState<StopIndex>(0);
   const [paletteOpen, setPaletteOpen] = useState(false);
   const [openRepo, setOpenRepo] = useState<string | null>(null);
+  // The prerender and first render use the snapshot; GitHub's live list replaces it after mount.
+  const [repos, setRepos] = useState(data.repos);
+  const [reposSource, setReposSource] = useState<"snapshot" | "live" | "fallback">("snapshot");
+  const liveData = useMemo(() => (repos === data.repos ? data : { ...data, repos }), [data, repos]);
+  const refocusRef = useRef<HTMLElement | null>(null);
+  const reposRef = useRef(repos);
+  reposRef.current = repos;
   const [paused, setPaused] = useState(false);
   // Relative push dates depend on today, so the prerender shows absolute dates until mount.
   const [now, setNow] = useState<Date | null>(null);
@@ -105,6 +113,24 @@ export function RidgeHome({ data }: { data: GithubData }) {
     anim.current.focusNext = () => repoRefs.current.get(name);
     go(2);
   }, [go]);
+
+  useEffect(() => startLiveRepos(data.login, (live) => {
+    setReposSource("live");
+    if (JSON.stringify(reposRef.current) === JSON.stringify(live)) return;
+    // Keep focus on the same repo's control (rows are keyed by name, so it survives) across the swap.
+    const active = document.activeElement;
+    if (active instanceof HTMLElement && active.closest("[data-repo]")) refocusRef.current = active;
+    setRepos(live);
+  }, () => setReposSource("fallback")), [data.login]);
+
+  // React moves keyed rows with insertBefore, which drops focus from a moved row.
+  useLayoutEffect(() => {
+    const el = refocusRef.current;
+    refocusRef.current = null;
+    if (!el || document.activeElement === el) return;
+    if (el.isConnected) el.focus({ preventScroll: true });
+    else headingRefs.current[2]?.focus({ preventScroll: true });
+  }, [repos]);
 
   // Renderer, animation loop and global input.
   useEffect(() => {
@@ -462,8 +488,8 @@ export function RidgeHome({ data }: { data: GithubData }) {
               <h2 ref={headingRef(2)} className={`${styles.big} ${styles.title}`} tabIndex={-1}>{STOPS[2].title}</h2>
               <p className={`${styles.px} ${styles.sub}`}>Repos by most recent push. Open one to read more.</p>
             </div>
-            <ul className={`${styles.glass} ${styles.list}`} data-scroll="">
-              {data.repos.map((repo) => {
+            <ul className={`${styles.glass} ${styles.list}`} data-scroll="" data-repos={reposSource}>
+              {repos.map((repo) => {
                 const open = openRepo === repo.name;
                 const panel = `repo-${repo.name}`;
                 const head = (
@@ -474,7 +500,7 @@ export function RidgeHome({ data }: { data: GithubData }) {
                   </>
                 );
                 return (
-                  <li key={repo.name} className={styles.repo} data-open={open}>
+                  <li key={repo.name} className={styles.repo} data-open={open} data-repo={repo.name}>
                     {ready ? (
                       <button
                         type="button"
@@ -535,7 +561,7 @@ export function RidgeHome({ data }: { data: GithubData }) {
         ))}
       </nav>
 
-      <CommandPalette open={paletteOpen} onOpenChange={setPaletteOpen} data={data} onGoStop={go} onOpenRepo={openRepoByName} />
+      <CommandPalette open={paletteOpen} onOpenChange={setPaletteOpen} data={liveData} onGoStop={go} onOpenRepo={openRepoByName} />
     </div>
   );
 }

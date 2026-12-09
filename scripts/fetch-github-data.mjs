@@ -1,10 +1,10 @@
 import { execFileSync } from "node:child_process";
 import { randomUUID } from "node:crypto";
 import { mkdir, rename, rm, writeFile } from "node:fs/promises";
+import { REPO_COUNT, repoFromGraphql, selectRepos } from "../lib/github-repos.ts";
 import { isValidGithubSnapshot } from "./validate-github-data.mts";
 
 const login = "luinbytes";
-const repoCount = 14;
 const statsToken = process.env.GH_STATS_TOKEN;
 const requestSignal = AbortSignal.timeout(30_000);
 const query = `
@@ -89,23 +89,15 @@ async function generateSnapshot() {
     throw new Error("GitHub returned nonconsecutive contribution dates.");
   }
 
-  const repos = [];
+  // Pages arrive newest push first; stop once they hold enough pushed repos to select from.
+  const candidates = [];
   let page = user.repositories;
   for (;;) {
-    for (const repo of page.nodes) {
-      if (repo?.pushedAt == null) continue;
-      repos.push({
-        name: repo.name,
-        description: repo.description ?? null,
-        language: repo.primaryLanguage?.name ?? null,
-        pushedAt: repo.pushedAt,
-        url: repo.url,
-      });
-      if (repos.length === repoCount) break;
-    }
-    if (repos.length === repoCount || !page.pageInfo.hasNextPage) break;
+    candidates.push(...page.nodes.filter(Boolean).map(repoFromGraphql));
+    if (candidates.filter((repo) => repo.pushedAt !== null).length >= REPO_COUNT || !page.pageInfo.hasNextPage) break;
     page = (await loadUser(page.pageInfo.endCursor)).repositories;
   }
+  const repos = selectRepos(candidates);
   return {
     generatedAt: new Date().toISOString(),
     login: user.login,
