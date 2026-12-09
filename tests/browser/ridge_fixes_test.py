@@ -225,10 +225,14 @@ class RidgeFixesTests(unittest.TestCase):
 
     def test_no_javascript_shows_repo_details_as_plain_content(self) -> None:
         page = self.new_page(java_script_enabled=False)
-        page.goto(f"{self.base_url}/")
+        response = page.goto(f"{self.base_url}/")
+        self.assertEqual(response.status, 200)
+        self.assertNotIn("Invalid Date", Path("out/index.html").read_text(encoding="utf-8"))
+        self.assertNotIn("Invalid Date", page.locator("body").inner_text())
         repos = self.stop(page, 2).locator("li")
         count = repos.count()
         self.assertGreater(count, 0)
+        expect(repos.locator("time")).to_have_count(count)
         expect(page.locator("[aria-expanded]")).to_have_count(0)
         expect(page.get_by_role("link", name="View on GitHub")).to_have_count(count)
         for index in range(count):
@@ -240,6 +244,7 @@ class RidgeFixesTests(unittest.TestCase):
         repos = self.stop(page, 2).locator("li")
         expect(self.stop(page, 2).locator('button[aria-expanded="false"]')).to_have_count(repos.count())
         expect(page.get_by_role("link", name="View on GitHub")).to_have_count(0)
+        expect(repos.first.locator("time")).to_have_text(re.compile(r"^(today|yesterday|\d+ days ago|\d{1,2} [A-Za-z]+)$"))
 
     # 7. Prerendered markup is inserted literally, `$` patterns included.
     def test_prerender_slots_keep_dollar_patterns_literal(self) -> None:

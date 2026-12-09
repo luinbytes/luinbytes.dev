@@ -2,7 +2,7 @@ import assert from "node:assert/strict";
 import test from "node:test";
 
 import type { GithubData } from "@/lib/github-data";
-import { createWheelGesture, ridgeHeadline, stopFromHash, stopHash, weekLabel, wheelPixels } from "../components/ridge/ridge-copy.ts";
+import { createWheelGesture, ridgeHeadline, shortDate, stopFromHash, stopHash, weekLabel, wheelPixels } from "../components/ridge/ridge-copy.ts";
 
 const data = (start: string, days: number[]) => ({ calendar: { start, days } }) as GithubData;
 
@@ -36,6 +36,13 @@ test("ridgeHeadline claims the steepest climb only when the current month's dail
 test("weekLabel counts whole weeks from the calendar start", () => {
   assert.equal(weekLabel("2025-12-07", 0), "7 Dec");
   assert.equal(weekLabel("2025-12-07", 4), "4 Jan");
+  assert.equal(weekLabel("2025-12-07T00:30:00Z", 4), "4 Jan");
+});
+
+test("shortDate formats ISO dates and timestamps in UTC", () => {
+  assert.equal(shortDate("2026-12-09"), "9 Dec");
+  assert.equal(shortDate("2026-12-09T00:30:00Z", true), "9 Dec 2026");
+  assert.equal(shortDate("2026-12-09T23:30:00Z", true), "9 Dec 2026");
 });
 
 test("wheel gesture steps once, then waits for the gesture to end", () => {
