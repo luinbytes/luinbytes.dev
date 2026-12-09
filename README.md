@@ -51,13 +51,21 @@ real 404 responses.
 
 ## GitHub data
 
-The site builds from the committed snapshot at `data/github.json`. To refresh it,
-sign in with `gh` and run `npm run data:github`. The snapshot includes the
-contribution calendar and the 14 most recently pushed public repositories.
+The Pages build refreshes `data/github.json` daily at 04:17 UTC and on push or
+manual deploys. Set the `GH_STATS_TOKEN` repository secret to a read-only,
+fine-grained personal access token from Lu's GitHub account. Public contribution
+data needs no repository permissions. Authenticating as Lu lets the API include
+private contribution counts available to that token.
+
+If the token is missing or the refresh fails or returns invalid data, Pages
+deploys the committed snapshot and logs a warning. Checks and tests use the
+committed snapshot offline. To update that snapshot locally, sign in with `gh`
+and run `npm run data:github`.
 
 ## Deployment
 
-Pushes to `master` and manual runs deploy the static export through GitHub Pages.
+Pushes to `master`, manual runs, and the daily schedule deploy the static export
+through GitHub Pages.
 Before the artifact build, deployment calls `.github/workflows/checks.yml`, the
 same dependency audit, lint, unit tests, and production browser suite used by
 pull requests. A failed or cancelled verification prevents the artifact build
@@ -66,9 +74,9 @@ and deployment.
 Verification and artifact build both check out the event's immutable
 `github.sha`, including when a branch advances during a run. The local reusable
 workflow reference selects the checks from the caller's commit. Pull requests
-verify their synthetic merge commit; deployment verifies its own push or manual
-run commit again. This gate does not rely on branch protection or an earlier
-PR result. See [GitHub's reusable workflow rules](https://docs.github.com/en/actions/how-tos/reuse-automations/reuse-workflows).
+verify their synthetic merge commit; deployment verifies the commit for its
+push, manual run, or scheduled run. This gate does not rely on branch protection
+or an earlier PR result. See [GitHub's reusable workflow rules](https://docs.github.com/en/actions/how-tos/reuse-automations/reuse-workflows).
 
 Successful local checks do not establish a successful Actions run. Runner
 availability, billing, and the Pages environment can still prevent deployment.
