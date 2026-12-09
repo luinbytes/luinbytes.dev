@@ -1,5 +1,5 @@
 import assert from "node:assert/strict";
-import { execFileSync } from "node:child_process";
+import { execFileSync, spawnSync } from "node:child_process";
 import { copyFileSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { delimiter, join } from "node:path";
@@ -176,6 +176,20 @@ test("the snapshot fetcher retains the 14 most recent pushes and rejects noncons
   contributionDays[1].date = originalDay;
   contributionDays.splice(1, 1);
   assert.throws(fetchSnapshot, /GitHub returned nonconsecutive contribution dates/);
+  assert.equal(readFileSync(output, "utf8"), snapshot);
+
+  // A failed refresh prints one line naming the GraphQL error, so CI logs show why it fell back.
+  const failure = spawnSync(process.execPath, [script], {
+    encoding: "utf8",
+    env: {
+      ...process.env,
+      PATH: directory + delimiter + process.env.PATH,
+      GH_STATS_TOKEN: "",
+      GITHUB_FIXTURE: JSON.stringify({ errors: [{ type: "INSUFFICIENT_SCOPES", message: "Missing read:user" }] }),
+    },
+  });
+  assert.equal(failure.status, 1);
+  assert.equal(failure.stderr, "GitHub stats refresh failed: GitHub GraphQL did not return the requested data for luinbytes. INSUFFICIENT_SCOPES: Missing read:user\n");
   assert.equal(readFileSync(output, "utf8"), snapshot);
 });
 

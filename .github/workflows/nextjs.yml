@@ -49,9 +49,12 @@ jobs:
         env:
           GH_STATS_TOKEN: ${{ secrets.GH_STATS_TOKEN }}
         run: |
-          if [ -z "$GH_STATS_TOKEN" ] || ! node scripts/fetch-github-data.mjs 2>/dev/null; then
-            echo '::warning::GitHub stats refresh failed or GH_STATS_TOKEN is missing. Using the committed snapshot.'
+          if [ -z "$GH_STATS_TOKEN" ]; then
+            echo '::warning::GH_STATS_TOKEN is missing. Using the committed snapshot.'
+          elif ! node scripts/fetch-github-data.mjs; then
+            echo '::warning::GitHub stats refresh failed (reason above). Using the committed snapshot.'
           else
+            echo 'GitHub stats refreshed.'
             echo 'refreshed=true' >> "$GITHUB_OUTPUT"
           fi
       - name: Upload GitHub stats

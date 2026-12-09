@@ -69,10 +69,11 @@ async function requestWithToken(body, token) {
 async function loadUser(endCursor = null) {
   const { data, errors } = await request({ login, endCursor });
   if (errors?.length || data?.user?.login !== login) {
-    throw new Error(`GitHub GraphQL did not return the requested data for ${login}.`);
+    const reasons = (errors ?? []).map((error) => [error.type, error.message].filter(Boolean).join(": "));
+    throw new Error(`GitHub GraphQL did not return the requested data for ${login}.${reasons.length ? ` ${reasons.join("; ")}` : ""}`);
   }
   if (statsToken && data.viewer?.login !== login) {
-    throw new Error(`GH_STATS_TOKEN must authenticate as ${login}.`);
+    throw new Error(`GH_STATS_TOKEN must authenticate as ${login}, not ${data.viewer?.login ?? "an unknown account"}.`);
   }
   return data.user;
 }
@@ -115,8 +116,21 @@ async function generateSnapshot() {
   };
 }
 
-const snapshot = await generateSnapshot();
-if (!isValidGithubSnapshot(snapshot)) throw new Error("GitHub returned an invalid snapshot.");
+async function main() {
+  const snapshot = await generateSnapshot();
+  if (!isValidGithubSnapshot(snapshot)) throw new Error("GitHub returned an invalid snapshot.");
+  return snapshot;
+}
+
+let snapshot;
+try {
+  snapshot = await main();
+} catch (error) {
+  // Print only the message, with the token masked, so CI logs show why a refresh fell back.
+  const message = error instanceof Error ? error.message : String(error);
+  process.stderr.write(`GitHub stats refresh failed: ${statsToken ? message.replaceAll(statsToken, "***") : message}\n`);
+  process.exit(1);
+}
 const directory = new URL("../data/", import.meta.url);
 const output = new URL("github.json", directory);
 const temporary = new URL(`.github-${randomUUID()}.tmp`, directory);
