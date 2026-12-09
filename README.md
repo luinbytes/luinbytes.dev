@@ -123,10 +123,11 @@ their stylesheet and preload links. Run `node scripts/measure-page-assets.mjs`
 after a build to inspect each page's initial uncompressed JavaScript and CSS.
 
 Each production page contains a meta Content Security Policy. The policy limits
-scripts and styles to the same origin and connections to the same origin plus
-`https://api.github.com`. It blocks inline JavaScript and inline style elements
-and attributes, embedded frames, plugins, workers, and form submissions, and
-upgrades any insecure request. Every page also carries
+scripts, styles, and images to the same origin and connections to the same
+origin plus `https://api.github.com`. It blocks inline JavaScript and inline
+style elements and attributes, embedded frames, plugins, workers, media,
+manifests, and form submissions, and requires Trusted Types for script sinks
+such as `innerHTML`. Every page also carries
 `<meta name="referrer" content="no-referrer">`. The site loads no third-party
 scripts, styles, or fonts, so it needs no subresource integrity hashes.
 A meta policy cannot set `frame-ancestors`, so framing protection depends on

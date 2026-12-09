@@ -184,7 +184,7 @@ class ProductionTests(unittest.TestCase):
         expect(page.locator("main section:not([inert])")).to_have_count(1)
 
     def test_home_loads_without_console_errors_or_csp_violations(self) -> None:
-        page = self.new_page()
+        page = self.new_page(reduced_motion="reduce")
         console_errors = []
         page.on("pageerror", lambda error: console_errors.append(str(error)))
         page.on("console", lambda message: console_errors.append(message.text) if message.type == "error" else None)
@@ -203,12 +203,14 @@ class ProductionTests(unittest.TestCase):
         }"""))
         # Walk every stop and the palette after the live repo swap, so runtime styling runs under the policy.
         expect(page.locator("[data-repos='live']")).to_have_count(1)
-        for stop in ("activity", "projects", "contact", "home"):
-            page.evaluate("stop => { location.hash = stop; }", stop)
-            expect(page.locator(f"#{stop}")).to_be_attached()
+        for stop in ("Activity", "Projects", "Contact", "Home"):
+            page.evaluate("stop => { location.hash = stop; }", stop.lower())
+            self.assert_stop(page, stop)
         page.keyboard.press("Control+k")
-        expect(page.get_by_role("dialog", name="Go anywhere")).to_be_visible()
+        palette = page.get_by_role("dialog", name="Go anywhere")
+        expect(palette).to_be_visible()
         page.keyboard.press("Escape")
+        expect(palette).to_be_hidden()
         self.assertEqual(page.evaluate("window.cspViolations"), [])
         self.assertEqual(console_errors, [])
 
@@ -506,9 +508,15 @@ class ProductionTests(unittest.TestCase):
                     document.addEventListener('securitypolicyviolation', event => {
                         window.cspViolations.add(event.effectiveDirective);
                     });
-                    const script = document.createElement('script');
-                    script.textContent = 'window.inlineScriptRan = true';
-                    document.body.append(script);
+                    // Trusted Types rejects the string before the script can be appended.
+                    let trustedTypesBlocked = false;
+                    try {
+                        const script = document.createElement('script');
+                        script.textContent = 'window.inlineScriptRan = true';
+                        document.body.append(script);
+                    } catch (error) {
+                        trustedTypesBlocked = error instanceof TypeError;
+                    }
                     const style = document.createElement('style');
                     style.textContent = 'body { outline: 7px solid red; }';
                     document.head.append(style);
@@ -519,10 +527,14 @@ class ProductionTests(unittest.TestCase):
                     const githubAllowed = await fetch('https://api.github.com/users/luinbytes/repos').then(
                         (response) => response.ok, () => false
                     );
-                    return { ran: window.inlineScriptRan === true, inlineStyleApplied, connectionBlocked, githubAllowed };
+                    return {
+                        ran: window.inlineScriptRan === true, trustedTypesBlocked,
+                        inlineStyleApplied, connectionBlocked, githubAllowed,
+                    };
                 }""")
                 self.assertEqual(result, {
-                    "ran": False, "inlineStyleApplied": False, "connectionBlocked": True, "githubAllowed": True,
+                    "ran": False, "trustedTypesBlocked": True, "inlineStyleApplied": False,
+                    "connectionBlocked": True, "githubAllowed": True,
                 })
                 policy = page.locator('meta[http-equiv="Content-Security-Policy"]').get_attribute("content")
                 header_policy = self.request(path)[1]["Content-Security-Policy"]
@@ -531,9 +543,10 @@ class ProductionTests(unittest.TestCase):
                     self.assertIn("connect-src 'self' https://api.github.com;", csp)
                     self.assertEqual(re.findall(r"https?://[^\s;]+", csp), ["https://api.github.com"])
                     self.assertNotIn("'unsafe-inline'", csp)
-                    self.assertIn("upgrade-insecure-requests", csp)
+                    self.assertIn("require-trusted-types-for 'script'", csp)
+                    self.assertIn("img-src 'self';", csp)
                 page.wait_for_function("""() =>
-                    window.cspViolations.has('script-src-elem') &&
+                    window.cspViolations.has('require-trusted-types-for') &&
                     window.cspViolations.has('style-src-elem') &&
                     window.cspViolations.has('connect-src')
                 """)
