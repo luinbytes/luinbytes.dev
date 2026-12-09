@@ -3,7 +3,7 @@
 ## Layout
 - `app/`: application and rendering entries; `components/`: UI components; `lib/`: shared logic.
 - `public/`: static assets; `scripts/`: generation, prerendering, and preview serving.
-- `tests/`: pond Node tests and browser Playwright tests; `review-previews/`: review evidence.
+- `tests/`: Node unit tests and Playwright browser tests; `review-previews/`: review evidence.
 - Configuration: `site.config.json`, `vite.config.ts`, and `eslint.config.mjs`.
 
 ## Setup
@@ -31,7 +31,7 @@ All required checks must pass:
 ```sh
 npm audit --audit-level=high
 npm run lint
-npm run test:pond
+npm run test:unit
 PATH="$PWD/.venv/bin:$PATH" npm run test:e2e
 ```
 

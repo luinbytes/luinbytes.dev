@@ -24,8 +24,8 @@ export type SiteRoute = {
 };
 
 const shareCard = {
-  image: `${siteConfig.siteUrl}/share-cards/luinbytes-dev-pond.png`,
-  imageAlt: "luinbytes.dev share card: the line “I get annoyed, then I build the missing thing.” beside a pixel-art pond with koi, lily pads and stepping stones.",
+  image: `${siteConfig.siteUrl}/share-cards/luinbytes-dev-ridge.png`,
+  imageAlt: "Lu over dithered mountains at dusk. A year of GitHub work, drawn as a mountain range.",
 };
 
 const description = "Lu builds Linux, Android and Rust software. A year of GitHub work, drawn as a mountain range.";
