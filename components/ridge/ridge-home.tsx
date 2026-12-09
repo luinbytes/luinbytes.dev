@@ -110,6 +110,33 @@ export function RidgeHome({ data }: { data: GithubData }) {
       renderer = null; // No 2D canvas: the page still works over the plain background.
     }
     const stops = stopRefs.current;
+    // Summit label size and leader length, measured on resize so place() never forces layout.
+    let label = { w: 0, h: 0, leader: 0 };
+    const labelFlips = (x: number) => x + label.w > window.innerWidth - 16;
+
+    // The label and its leader stand above the biggest week's peak. Where they would cross the Ridge copy
+    // (phones, or a peak under the text), lower the range until the peak clears every block above it.
+    const fitSummit = () => {
+      const el = summitRef.current;
+      const ridge = stops[1];
+      if (!renderer || !el || !ridge) return;
+      label = { w: el.offsetWidth, h: el.offsetHeight, leader: parseFloat(getComputedStyle(el, "::after").height) || 0 };
+      renderer.fitSummitBelow(0);
+      const s = renderer.summit(1);
+      const x = s.x * window.innerWidth;
+      const left = labelFlips(x) ? x - label.w : x;
+      const right = left + label.w;
+      const gap = 8;
+      let peak = s.y * window.innerHeight;
+      for (const block of ridge.children) {
+        if (!(block instanceof HTMLElement)) continue;
+        const top = block.offsetTop;
+        const beside = block.offsetLeft > right + gap || block.offsetLeft + block.offsetWidth < left - gap;
+        if (beside || top >= peak + gap) continue;
+        peak = Math.max(peak, top + block.offsetHeight + gap + label.h + label.leader);
+      }
+      renderer.fitSummitBelow(peak / window.innerHeight);
+    };
 
     const place = () => {
       const cam = a.cam;
@@ -134,9 +161,11 @@ export function RidgeHome({ data }: { data: GithubData }) {
       if (summit && renderer) {
         const s = renderer.summit(cam);
         summit.style.opacity = String(clamp01(1 - Math.abs(cam - 1) * 2.5));
-        summit.style.left = `${s.x * window.innerWidth}px`;
-        summit.style.top = `${s.y * window.innerHeight - 72}px`;
-        summit.dataset.flip = String(s.x > 0.8);
+        const x = s.x * window.innerWidth;
+        summit.style.left = `${x}px`;
+        // The leader ends a few pixels into the crest.
+        summit.style.top = `${s.y * window.innerHeight - label.h - label.leader + 4}px`;
+        summit.dataset.flip = String(labelFlips(x));
       }
     };
     const draw = () => renderer?.draw({ cam: a.cam, t: a.t, scheme: a.light ? "light" : "dark" });
@@ -167,8 +196,11 @@ export function RidgeHome({ data }: { data: GithubData }) {
     };
     kickRef.current = kick;
 
+    let live = true;
     const resize = () => {
+      if (!live) return;
       renderer?.resize(window.innerWidth, window.innerHeight);
+      fitSummit();
       place();
       draw();
     };
@@ -244,6 +276,8 @@ export function RidgeHome({ data }: { data: GithubData }) {
     };
 
     resize();
+    // Mona Sans changes the copy's line breaks, so fit the summit again once it loads.
+    document.fonts?.ready.then(resize);
     fromHash();
     a.cam = a.target;
     place();
@@ -261,6 +295,7 @@ export function RidgeHome({ data }: { data: GithubData }) {
     window.addEventListener("pointermove", onPointer, { passive: true });
     document.addEventListener("visibilitychange", onVisibility);
     return () => {
+      live = false;
       cancelAnimationFrame(a.raf);
       a.raf = 0;
       kickRef.current = () => {};

@@ -29,8 +29,8 @@ const shareCard = {
 };
 
 const description = "Lu builds Linux, Android and Rust software. A year of GitHub work, drawn as a mountain range.";
-// Dusk background in dark mode, Paper in light mode.
-const themeColor = { light: "#efe9da", dark: "#090122" };
+// Dusk background in dark mode, Dawn in light mode.
+const themeColor = { light: "#eadcea", dark: "#090122" };
 
 const homeMetadata: RouteMetadata = {
   title: "Lu",
