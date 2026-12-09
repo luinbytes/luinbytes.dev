@@ -70,7 +70,7 @@ rebuild. The page calls GitHub's public REST API without a token
 (`GET https://api.github.com/users/luinbytes/repos?type=owner&sort=pushed&direction=desc&per_page=100`)
 and picks repos with the same code as the snapshot script (`lib/github-repos.ts`).
 It caches the result in `sessionStorage` for 10 minutes and revalidates with the
-stored ETag, so 304 answers do not count against the 60-requests-an-hour limit.
+stored ETag; without a token, 304 answers still count against the 60-requests-an-hour limit.
 On a timeout (5 s), rate limit, error or malformed answer it keeps the committed
 snapshot silently.
 

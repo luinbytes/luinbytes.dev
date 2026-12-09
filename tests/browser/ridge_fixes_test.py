@@ -394,9 +394,15 @@ class RidgeFixesTests(unittest.TestCase):
 
         page.keyboard.press("/")
         palette = page.get_by_role("dialog", name="Go anywhere")
-        palette.get_by_role("combobox").press_sequentially("fresh-repo")
+        search = palette.get_by_role("combobox")
+        search.press_sequentially("fresh-repo")
         expect(palette.get_by_role("option", selected=True).locator("b")).to_have_text("fresh-repo")
-        expect(palette.get_by_role("option").filter(has_text=SNAPSHOT["repos"][13]["name"])).to_have_count(0)
+        # The repo the live list dropped is no longer a result, even searched by its own name.
+        dropped = SNAPSHOT["repos"][13]["name"]
+        search.fill(dropped)
+        expect(palette.get_by_role("status")).to_have_text(re.compile(re.escape(dropped)))
+        expect(palette.get_by_role("option").locator("b").filter(
+            has_text=re.compile(rf"^{re.escape(dropped)}$"))).to_have_count(0)
         self.assertEqual(errors, [])
 
     def test_live_repos_keep_the_open_repo_and_focus(self) -> None:
@@ -418,6 +424,98 @@ class RidgeFixesTests(unittest.TestCase):
         self.assertEqual(self.repo_names(page)[0], moved["name"])
         expect(button).to_have_attribute("aria-expanded", "true")
         expect(button).to_be_focused()
+
+    def hold_github(self, page: Page, fragment: str) -> list:
+        """Loads the page with GitHub's answer held back; returns the held route."""
+        pending = []
+        page.route(GITHUB_API, lambda route: pending.append(route))
+        with page.expect_request(GITHUB_API):
+            self.goto_home(page, fragment)
+        self.assertEqual(len(pending), 1)
+        return pending
+
+    def test_live_repos_keep_the_palette_selection_on_the_same_repo(self) -> None:
+        page = self.new_page(reduced_motion="reduce")
+        pending = self.hold_github(page, "")
+        page.keyboard.press("/")
+        palette = page.get_by_role("dialog", name="Go anywhere")
+        selected = palette.get_by_role("option", selected=True).locator("b")
+        target = SNAPSHOT["repos"][2]["name"]
+        for _ in range(6):  # Past the four sections to the third project.
+            page.keyboard.press("ArrowDown")
+        expect(selected).to_have_text(target)
+        fresh = {**SNAPSHOT["repos"][0], "name": "fresh-repo", "url": "https://github.com/luinbytes/fresh-repo",
+                 "pushedAt": "2099-01-01T00:00:00Z"}
+        fulfill_github(pending[0], [fresh, *SNAPSHOT["repos"][:13]])
+        # The new repo shifts every project down a row while the palette is open.
+        expect(palette.get_by_role("option").locator("b").filter(has_text="fresh-repo")).to_have_count(1)
+        expect(selected).to_have_text(target)
+        page.keyboard.press("Enter")
+        expect(palette).to_have_count(0)
+        expect(page.locator(f'[data-repo="{target}"]')).to_have_attribute("data-open", "true")
+        expect(page.locator('[data-repo][data-open="true"]')).to_have_count(1)
+
+    def test_live_repos_scroll_a_focused_row_moved_to_the_end_into_the_list(self) -> None:
+        page = self.new_page(reduced_motion="reduce")
+        pending = self.hold_github(page, "#projects")
+        moved = SNAPSHOT["repos"][0]
+        button = page.locator(f'[data-repo="{moved["name"]}"] button')
+        button.click()
+        expect(button).to_have_attribute("aria-expanded", "true")
+        expect(button).to_be_focused()
+        # Its push becomes the oldest, so the swap moves the row from first to last.
+        fulfill_github(pending[0], [*SNAPSHOT["repos"][1:], {**moved, "pushedAt": "2000-01-01T00:00:00Z"}])
+        expect(page.locator("[data-repos]")).to_have_attribute("data-repos", "live")
+        self.assertEqual(self.repo_names(page)[-1], moved["name"])
+        expect(button).to_be_focused()
+        expect(button).to_have_attribute("aria-expanded", "true")
+        place = button.evaluate("""(button) => {
+          const list = button.closest('[data-scroll]');
+          const box = button.getBoundingClientRect();
+          const top = list.getBoundingClientRect().top + list.clientTop;
+          return {
+            inside: box.top >= top - 0.5 && box.bottom <= top + list.clientHeight + 0.5,
+            listScroll: list.scrollTop,
+            stopScroll: button.closest('section').scrollTop,
+            pageScroll: document.scrollingElement.scrollTop,
+          };
+        }""")
+        # React keeps focus on the moved row but resets the list's scroll to 0, leaving the row below its fold.
+        self.assertTrue(place["inside"], place)
+        self.assertGreater(place["listScroll"], 0, place)
+        self.assertEqual((place["stopScroll"], place["pageScroll"]), (0, 0), place)
+
+    def test_live_repos_move_focus_to_the_heading_when_the_focused_repo_leaves(self) -> None:
+        page = self.new_page(reduced_motion="reduce")
+        pending = self.hold_github(page, "#projects")
+        gone = SNAPSHOT["repos"][13]
+        button = page.locator(f'[data-repo="{gone["name"]}"] button')
+        button.click()
+        expect(button).to_be_focused()
+        fulfill_github(pending[0], SNAPSHOT["repos"][:13])
+        expect(page.locator("[data-repos]")).to_have_attribute("data-repos", "live")
+        expect(page.locator(f'[data-repo="{gone["name"]}"]')).to_have_count(0)
+        heading = self.stop(page, 2).locator("h2")
+        expect(heading).to_be_focused()
+        expect(heading).to_be_in_viewport()
+
+    def test_rate_limit_cooldown_skips_the_request_on_reload(self) -> None:
+        page = self.new_page(reduced_motion="reduce")
+        requests = []
+        def answer(route) -> None:
+            requests.append(route.request.url)
+            fulfill_github(route, status=429, body="", headers={"Retry-After": "120"})
+        page.route(GITHUB_API, answer)
+        self.goto_home(page, "#projects")
+        expect(page.locator("[data-repos]")).to_have_attribute("data-repos", "fallback")
+        wait = page.evaluate("JSON.parse(sessionStorage.getItem('luinbytes:live-repos:cooldown:v1')) - Date.now()")
+        self.assertTrue(100_000 < wait <= 120_000, wait)
+        page.reload()
+        expect(page.locator("[data-home][data-ready]")).to_have_count(1)
+        # Fallback is decided after the cooldown check, so by now the reload has chosen not to ask.
+        expect(page.locator("[data-repos]")).to_have_attribute("data-repos", "fallback")
+        self.assertEqual(len(requests), 1)
+        self.assertEqual(self.repo_names(page), [repo["name"] for repo in SNAPSHOT["repos"]])
 
     def test_rate_limited_live_repos_keep_the_snapshot_quietly(self) -> None:
         page = self.new_page(reduced_motion="reduce")

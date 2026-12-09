@@ -123,13 +123,24 @@ export function RidgeHome({ data }: { data: GithubData }) {
     setRepos(live);
   }, () => setReposSource("fallback")), [data.login]);
 
-  // React moves keyed rows with insertBefore, which drops focus from a moved row.
+  // React moves keyed rows with insertBefore. Its commit refocuses a moved row but puts every ancestor's
+  // scroll back, so a row moved far down keeps focus out of the list's view: scroll it back in here.
   useLayoutEffect(() => {
     const el = refocusRef.current;
     refocusRef.current = null;
-    if (!el || document.activeElement === el) return;
-    if (el.isConnected) el.focus({ preventScroll: true });
-    else headingRefs.current[2]?.focus({ preventScroll: true });
+    if (!el) return;
+    if (!el.isConnected) {
+      headingRefs.current[2]?.focus(); // The focused repo left the list; its stop scrolls to show the heading.
+      return;
+    }
+    if (document.activeElement !== el) el.focus({ preventScroll: true });
+    // Nearest scroll inside the list only: scrollIntoView would also move the stop and the page.
+    const list = el.closest<HTMLElement>("[data-scroll]");
+    if (!list) return;
+    const box = el.getBoundingClientRect();
+    const top = list.getBoundingClientRect().top + list.clientTop;
+    if (box.top < top) list.scrollTop -= top - box.top;
+    else if (box.bottom > top + list.clientHeight) list.scrollTop += Math.min(box.top - top, box.bottom - top - list.clientHeight);
   }, [repos]);
 
   // Renderer, animation loop and global input.

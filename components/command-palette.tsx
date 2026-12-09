@@ -24,6 +24,9 @@ const languageColors = new Map([
   ["C", "#8a8a8a"], ["C#", "#178600"],
 ]);
 
+// Titles are unique within a kind, so this names an item across a data swap (the live repo list).
+const itemKey = (item: PaletteItem) => `${item.kind}:${item.title}`;
+
 function highlight(text: string, term: string) {
   const start = term ? text.toLowerCase().indexOf(term) : -1;
   if (start < 0) return text;
@@ -94,7 +97,8 @@ function PaletteDialog({ onOpenChange, data, onGoStop, onOpenRepo }: Omit<Comman
   const selectedRef = useRef<HTMLDivElement>(null);
   const listId = useId();
   const [query, setQuery] = useState("");
-  const [selectedIndex, setSelectedIndex] = useState(0);
+  // Selection follows the item, not its row: the live repo list can reorder results while the palette is open.
+  const [selectedKey, setSelectedKey] = useState<string | null>(null);
   const { source, maxMonthTotal } = useMemo(() => {
     const months = monthTotals(data);
     return {
@@ -104,7 +108,7 @@ function PaletteDialog({ onOpenChange, data, onGoStop, onOpenRepo }: Omit<Comman
   }, [data]);
   const { groups, count, term } = useMemo(() => searchPalette(source, query), [source, query]);
   const items = groups.flatMap((group) => group.items);
-  const activeIndex = Math.min(selectedIndex, items.length - 1);
+  const activeIndex = Math.max(0, items.findIndex((item) => itemKey(item) === selectedKey));
   const activeItem = items[activeIndex];
 
   useLayoutEffect(() => {
@@ -145,7 +149,7 @@ function PaletteDialog({ onOpenChange, data, onGoStop, onOpenRepo }: Omit<Comman
       event.preventDefault();
       if (activeItem) {
         const nextIndex = activeIndex + (key === "ArrowDown" ? 1 : -1);
-        setSelectedIndex(Math.max(0, Math.min(nextIndex, items.length - 1)));
+        setSelectedKey(itemKey(items[Math.max(0, Math.min(nextIndex, items.length - 1))]));
         inputRef.current?.focus();
       }
     } else if (key === "Enter" && event.target === inputRef.current) {
@@ -186,7 +190,7 @@ function PaletteDialog({ onOpenChange, data, onGoStop, onOpenRepo }: Omit<Comman
             aria-expanded="true"
             aria-activedescendant={activeItem ? `${listId}-${activeIndex}` : undefined}
             value={query}
-            onChange={(event) => { setQuery(event.target.value); setSelectedIndex(0); }}
+            onChange={(event) => { setQuery(event.target.value); setSelectedKey(null); }}
           />
           <button ref={closeRef} type="button" className={styles.close} aria-label="Close search" onClick={close}>
             {shortcut ? <kbd>esc</kbd> : <X size={18} aria-hidden="true" />}
@@ -206,13 +210,13 @@ function PaletteDialog({ onOpenChange, data, onGoStop, onOpenRepo }: Omit<Comman
                     const selected = index === activeIndex;
                     return (
                       <div
-                        key={item.title}
+                        key={itemKey(item)}
                         id={`${listId}-${index}`}
                         ref={selected ? selectedRef : undefined}
                         className={styles.result}
                         role="option"
                         aria-selected={selected}
-                        onPointerMove={(event) => { if (event.pointerType !== "touch") setSelectedIndex(index); }}
+                        onPointerMove={(event) => { if (event.pointerType !== "touch") setSelectedKey(itemKey(item)); }}
                         onMouseDown={(event) => event.preventDefault()}
                         onClick={() => choose(item)}
                       >
