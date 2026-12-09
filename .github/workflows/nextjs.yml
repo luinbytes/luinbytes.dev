@@ -3,21 +3,70 @@ name: Deploy site to Pages
 on:
   push:
     branches: ["master"]
+  schedule:
+    - cron: "17 4 * * *"
   workflow_dispatch:
 
 permissions:
   contents: read
 
 concurrency:
-  group: "pages"
+  group: ${{ github.ref == 'refs/heads/master' && 'pages-master' || format('pages-ref-{0}', github.ref) }}
   cancel-in-progress: false
 
 jobs:
   verify:
     uses: ./.github/workflows/checks.yml
 
-  build:
+  refresh:
+    if: github.ref == 'refs/heads/master'
     needs: verify
+    environment: github-stats
+    runs-on: ubuntu-latest
+    outputs:
+      artifact-id: ${{ steps.upload.outputs.artifact-id }}
+    steps:
+      - name: Confirm master ref
+        id: ref
+        run: |
+          if [ "$GITHUB_REF" = 'refs/heads/master' ]; then
+            echo 'master=true' >> "$GITHUB_OUTPUT"
+          fi
+      - name: Checkout
+        if: steps.ref.outputs.master == 'true'
+        uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+        with:
+          ref: ${{ github.sha }}
+          persist-credentials: false
+      - name: Setup Node
+        if: steps.ref.outputs.master == 'true'
+        uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4
+        with:
+          node-version: "22"
+      - name: Refresh GitHub stats
+        id: stats
+        if: steps.ref.outputs.master == 'true'
+        env:
+          GH_STATS_TOKEN: ${{ secrets.GH_STATS_TOKEN }}
+        run: |
+          if [ -z "$GH_STATS_TOKEN" ] || ! node scripts/fetch-github-data.mjs 2>/dev/null; then
+            echo '::warning::GitHub stats refresh failed or GH_STATS_TOKEN is missing. Using the committed snapshot.'
+          else
+            echo 'refreshed=true' >> "$GITHUB_OUTPUT"
+          fi
+      - name: Upload GitHub stats
+        id: upload
+        if: steps.stats.outputs.refreshed == 'true'
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: github-stats
+          path: data/github.json
+          if-no-files-found: error
+          retention-days: 1
+
+  build:
+    needs: [verify, refresh]
+    if: ${{ !cancelled() && needs.verify.result == 'success' }}
     permissions:
       contents: read
       pages: read
@@ -39,6 +88,17 @@ jobs:
         run: npm ci
       - name: Check source
         run: npm run lint
+      - name: Download refreshed GitHub stats
+        id: stats
+        if: needs.refresh.result == 'success' && needs.refresh.outputs.artifact-id != ''
+        continue-on-error: true
+        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          artifact-ids: ${{ needs.refresh.outputs.artifact-id }}
+          path: ${{ runner.temp }}/github-stats
+      - name: Use refreshed GitHub stats
+        if: steps.stats.outcome == 'success'
+        run: cp "$RUNNER_TEMP/github-stats/github.json" data/github.json
       - name: Build static site
         run: npm run build
       - name: Add custom domain

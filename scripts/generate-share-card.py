@@ -1,98 +1,100 @@
-"""Render the checked-in social PNG from the site's pond assets and installed local fonts.
+"""Render the Ridge share card with the site's own landscape and font.
 
-Run `npm ci` first, then `python3 scripts/generate-share-card.py`.
-Uses the project's existing requirements-test.txt / Playwright Chromium setup.
-Rendering is offline; normal builds only copy the checked-in PNG into out/.
+Run npm ci and set up the repo's Playwright Chromium before running
+`python3 scripts/generate-share-card.py`. Rendering is offline.
 """
 
 import argparse
-import base64
 import hashlib
 import json
-import re
-import tempfile
+import mimetypes
+import subprocess
 from pathlib import Path
+from urllib.parse import urlparse
 
-from playwright.sync_api import sync_playwright
-from share_card_fonts import local_fonts
+from playwright.sync_api import expect, sync_playwright
 
 
 ROOT = Path(__file__).resolve().parents[1]
-CARD = ROOT / "public/share-cards/luinbytes-dev-pond.png"
-COPY = [
-    "INDEPENDENT SOFTWARE / FIELD NOTES",
-    "ROOT / 01",
-    "luinbytes.dev",
-    "I get annoyed, then I build the missing thing.",
-    "ANDROID APPS · LINUX TOOLS · GAME SYSTEMS · AUTOMATION",
-    "6c75",
-    "LU / SOFTWARE ENGINEER",
-    "BUILD / VERIFY / SHIP",
-]
+CARD = ROOT / "public/share-cards/luinbytes-dev-ridge.png"
+WIDTH, HEIGHT = 1200, 630
+ORIGIN = "https://share-card.invalid"
 
 
-def data_url(path: Path, mime: str) -> str:
-    return f"data:{mime};base64,{base64.b64encode(path.read_bytes()).decode()}"
-
+def build_card() -> dict[str, str]:
+    result = subprocess.run(
+        ["node", "--input-type=module", "-e", """
+            import { build } from "vite";
+            const { output } = await build({
+              configFile: false,
+              publicDir: false,
+              logLevel: "silent",
+              build: {
+                write: false,
+                assetsInlineLimit: Infinity,
+                rolldownOptions: { input: "scripts/share-card.html" },
+              },
+            });
+            process.stdout.write(JSON.stringify(Object.fromEntries(
+              output.map(file => ["/" + file.fileName, file.type === "chunk" ? file.code : file.source])
+            )));
+        """],
+        cwd=ROOT,
+        check=True,
+        stdout=subprocess.PIPE,
+        text=True,
+    )
+    return json.loads(result.stdout)
 
 
 def main() -> None:
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--output", type=Path, default=CARD)
     args = parser.parse_args()
-    html = (ROOT / "scripts/share-card.html").read_text().replace(
-        "/* FONT_FACES */", local_fonts(include_pixelify=False)
-    )
-    html = re.sub(
-        r'src="(../public/[^\"]+)"',
-        lambda match: f'src="{data_url((ROOT / "scripts" / match[1]).resolve(), "image/webp")}"',
-        html,
-    )
+    files = build_card()
     args.output.parent.mkdir(parents=True, exist_ok=True)
-    with tempfile.TemporaryDirectory(dir=ROOT / "scripts") as directory:
-        document = Path(directory) / "share-card.html"
-        document.write_text(html)
-        with sync_playwright() as playwright:
-            browser = playwright.chromium.launch()
-            try:
-                page = browser.new_page(
-                    viewport={"width": 1200, "height": 630},
-                    device_scale_factor=1,
-                    reduced_motion="reduce",
-                )
-                page.route(re.compile(r"^https?://"), lambda route: route.abort())
-                page.goto(document.as_uri(), wait_until="load")
-                page.evaluate("document.fonts.ready")
-                page.evaluate("Promise.all([...document.images].map(image => image.decode()))")
-                for family in ("Space Grotesk", "Space Mono"):
-                    loaded = page.evaluate(
-                        "family => [...document.fonts].some(font => font.family === family && font.status === 'loaded')",
-                        family,
-                    )
-                    if not loaded:
-                        raise RuntimeError(f"Required font did not load: {family}")
-                copy = page.locator("[data-copy]").evaluate_all(
-                    "nodes => nodes.map(node => node.textContent.replace(/\\s+/g, ' ').trim())"
-                )
-                if copy != COPY:
-                    raise RuntimeError(f"Share-card copy changed: {copy!r}")
-                boxes = page.locator("[data-copy]").evaluate_all(
-                    "nodes => nodes.map(node => ({text: node.textContent.trim(), ...node.getBoundingClientRect().toJSON()}))"
-                )
-                for box in boxes:
-                    if not (32 <= box["left"] < box["right"] <= 1168 and 32 <= box["top"] < box["bottom"] <= 598):
-                        raise RuntimeError(f"Text exceeds the 32px crop-safe inset: {box}")
-                page.screenshot(path=str(args.output), type="png", animations="disabled")
-            finally:
-                browser.close()
-    png = args.output.read_bytes()
+
+    def serve_card(route) -> None:
+        url = urlparse(route.request.url)
+        if url.netloc != "share-card.invalid" or url.path not in files:
+            route.abort()
+            return
+        route.fulfill(body=files[url.path], content_type=mimetypes.guess_type(url.path)[0])
+
+    with sync_playwright() as playwright:
+        browser = playwright.chromium.launch()
+        try:
+            page = browser.new_page(
+                viewport={"width": WIDTH, "height": HEIGHT},
+                device_scale_factor=1,
+                reduced_motion="reduce",
+            )
+            page.route("**/*", serve_card)
+            page.goto(f"{ORIGIN}/scripts/share-card.html")
+            expect(page.locator("canvas[width][height]")).to_have_count(1)
+            page.evaluate("document.fonts.ready")
+            if not page.evaluate("""() => [...document.fonts].some(
+                font => font.family === 'Mona Sans Variable' && font.status === 'loaded'
+            )"""):
+                raise RuntimeError("Mona Sans did not load")
+
+            boxes = page.locator("[data-copy]").evaluate_all("""
+                nodes => nodes.map(node => ({text: node.textContent, ...node.getBoundingClientRect().toJSON()}))
+            """)
+            for box in boxes:
+                if not (32 <= box["left"] < box["right"] <= WIDTH - 32
+                        and 32 <= box["top"] < box["bottom"] <= HEIGHT - 32):
+                    raise RuntimeError(f"Text exceeds the 32px crop-safe inset: {box}")
+            png = page.screenshot(path=str(args.output), type="png", animations="disabled")
+        finally:
+            browser.close()
+
     print(json.dumps({
         "output": str(args.output.resolve()),
-        "dimensions": [1200, 630],
+        "dimensions": [WIDTH, HEIGHT],
         "bytes": len(png),
         "sha256": hashlib.sha256(png).hexdigest(),
-        "copy": copy,
-        "text_boxes": boxes,
+        "copy": [box["text"] for box in boxes],
     }, indent=2))
 
 
