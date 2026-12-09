@@ -187,6 +187,8 @@ export function RidgeHome({ data }: { data: GithubData }) {
           el.inert = !live;
         }
       });
+      // At Home the header mark is hidden; if it still has focus (the 1 key, history, a palette pick), Home's heading takes it.
+      if (!a.focusNext && a.target === 0 && document.activeElement === markRef.current) a.focusNext = () => headingRefs.current[0];
       if (a.focusNext && stops[a.target]?.inert === false) {
         a.focusNext()?.focus();
         a.focusNext = null;
@@ -408,6 +410,8 @@ export function RidgeHome({ data }: { data: GithubData }) {
   };
   const stopRef = (i: number) => (el: HTMLElement | null) => { stopRefs.current[i] = el; };
   const headingRef = (i: number) => (el: HTMLHeadingElement | null) => { headingRefs.current[i] = el; };
+  // Old links (#camp and friends) land on their stop in the static page; once mounted, the hash router redirects them.
+  const legacyAnchor = (i: StopIndex) => !ready && <span id={STOPS[i].legacy} />;
 
   return (
     <div ref={homeRef} className={styles.home} data-home="" data-ready={ready ? "" : undefined}>
@@ -421,7 +425,7 @@ export function RidgeHome({ data }: { data: GithubData }) {
       <canvas ref={canvasRef} className={styles.sky} aria-hidden="true" />
 
       <header className={`${styles.header} ${styles.gut}`}>
-        <a ref={markRef} className={styles.mark} href={stopHash(0)} onClick={goLink(0, true)} aria-hidden={stop === 0} tabIndex={stop === 0 ? -1 : undefined}>Lu</a>
+        <a ref={markRef} className={styles.mark} href={stopHash(0)} onClick={goLink(0, true)} aria-hidden={ready && stop === 0} tabIndex={ready && stop === 0 ? -1 : undefined}>Lu</a>
         <div className={styles.tools}>
           <span className={styles.num} data-needs-js="">
             <span aria-hidden="true">{`0${stop + 1}/04`}</span>
@@ -438,7 +442,7 @@ export function RidgeHome({ data }: { data: GithubData }) {
 
       <main>
         <section id={STOPS[0].id} ref={stopRef(0)} className={`${styles.stop} ${styles.gut}`} data-stop="0" aria-label={STOPS[0].title}>
-          <h1 ref={headingRef(0)} className={`${styles.big} ${styles.hero}`} tabIndex={-1}>Lu</h1>
+          <h1 ref={headingRef(0)} className={`${styles.big} ${styles.hero}`} tabIndex={-1}>{legacyAnchor(0)}Lu</h1>
           <p className={styles.intro}>Writing Linux, Android and Rust software on GitHub as {data.login} since {data.since}.</p>
           <button type="button" className={`${styles.glass} ${styles.bar}`} aria-keyshortcuts={shortcut?.aria} data-needs-js="" onClick={() => setPaletteOpen(true)}>
             <span className={styles.query}>Search projects, sections and months…</span>
@@ -451,11 +455,11 @@ export function RidgeHome({ data }: { data: GithubData }) {
 
         <section id={STOPS[1].id} ref={stopRef(1)} className={`${styles.stop} ${styles.gut}`} data-stop="1" aria-label={STOPS[1].title}>
           <h2 ref={headingRef(1)} className={styles.lede} tabIndex={-1}>
-            {headline.lead}<em>{headline.total}</em>{headline.rest}
+            {legacyAnchor(1)}{headline.lead}<em>{headline.total}</em>{headline.rest}
           </h2>
           <p className={`${styles.px} ${styles.sub}`}>
-            The mountains in front are the last 12 months, one peak per week: {number.format(data.totals.contributions)} contributions in all.
-            {" "}Biggest week: {number.format(weeks[peakWeek] ?? 0)}, week of {weekLabel(data.calendar.start, peakWeek)}. Point at or tap any peak for its week.
+            {ready ? "The mountains in front are the last 12 months, one peak per week" : "The last 12 months"}: {number.format(data.totals.contributions)} contributions in all.
+            {" "}Biggest week: {number.format(weeks[peakWeek] ?? 0)}, week of {weekLabel(data.calendar.start, peakWeek)}.{ready && " Point at or tap any peak for its week."}
           </p>
           <dl className={styles.stats}>
             <div><dt>Pull requests</dt><dd>{number.format(data.totals.pullRequests)}</dd></div>
@@ -466,7 +470,7 @@ export function RidgeHome({ data }: { data: GithubData }) {
             <div><dt>Busiest day</dt><dd>{number.format(busiest.count)}, {shortDate(busiest.date)}</dd></div>
           </dl>
           {/* The range as a keyboard control: arrow keys step through the weeks and name each one. */}
-          <div
+          {ready && <div
             className={styles.graph}
             role="slider"
             tabIndex={0}
@@ -479,14 +483,14 @@ export function RidgeHome({ data }: { data: GithubData }) {
             data-needs-js=""
             onKeyDown={onWeekKey}
             onFocus={(e) => { if (e.currentTarget.matches(":focus-visible")) showWeekRef.current(weekRef.current); }}
-          />
+          />}
         </section>
 
         <section id={STOPS[2].id} ref={stopRef(2)} className={`${styles.stop} ${styles.gut}`} data-stop="2" aria-label={STOPS[2].title}>
           <div className={styles.projects}>
             <div>
-              <h2 ref={headingRef(2)} className={`${styles.big} ${styles.title}`} tabIndex={-1}>{STOPS[2].title}</h2>
-              <p className={`${styles.px} ${styles.sub}`}>Repos by most recent push. Open one to read more.</p>
+              <h2 ref={headingRef(2)} className={`${styles.big} ${styles.title}`} tabIndex={-1}>{legacyAnchor(2)}{STOPS[2].title}</h2>
+              <p className={`${styles.px} ${styles.sub}`}>Repos by most recent push.{ready && " Open one to read more."}</p>
             </div>
             <ul className={`${styles.glass} ${styles.list}`} data-scroll="" data-repos={reposSource}>
               {repos.map((repo) => {
@@ -530,7 +534,7 @@ export function RidgeHome({ data }: { data: GithubData }) {
         </section>
 
         <section id={STOPS[3].id} ref={stopRef(3)} className={`${styles.stop} ${styles.gut}`} data-stop="3" aria-label={STOPS[3].title}>
-          <h2 ref={headingRef(3)} className={`${styles.big} ${styles.title}`} tabIndex={-1}>{STOPS[3].title}</h2>
+          <h2 ref={headingRef(3)} className={`${styles.big} ${styles.title}`} tabIndex={-1}>{legacyAnchor(3)}{STOPS[3].title}</h2>
           <p className={`${styles.px} ${styles.sub}`}>Where to find Lu.</p>
           <ul className={styles.links}>
             <li><span className={styles.px}>GitHub</span><a href={githubUrl} rel="me">github.com/{data.login}</a></li>

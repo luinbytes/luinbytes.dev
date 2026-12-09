@@ -421,7 +421,7 @@ class ProductionTests(unittest.TestCase):
         self.assertEqual(response.status, 200)
         for name, copy in (
             ("Home", "Writing Linux, Android and Rust software on GitHub"),
-            ("Activity", "The mountains in front are the last 12 months"),
+            ("Activity", "The last 12 months"),
             ("Projects", "Repos by most recent push"),
             ("Contact", EMAIL),
         ):

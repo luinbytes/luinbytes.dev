@@ -9,9 +9,18 @@ from pathlib import Path
 
 from playwright.sync_api import Page, expect, sync_playwright
 
-from browser_test import GITHUB_API, SNAPSHOT, fulfill_github, stub_github_api, test_port, wait_for_preview
+from browser_test import (
+    GITHUB_API, LEGACY_HASHES, MAC_USER_AGENT, SNAPSHOT, fulfill_github, stub_github_api, test_port, wait_for_preview,
+)
 
 SHORT_VIEWPORTS = ((844, 390), (667, 375), (568, 320))
+WEEKS = [sum(SNAPSHOT["calendar"]["days"][i:i + 7]) for i in range(0, len(SNAPSHOT["calendar"]["days"]), 7)]
+# Copy that only holds once the script has drawn the range and turned repos into disclosures.
+WORKSPACE_COPY = ("The mountains in front", "Point at or tap any peak", "Open one to read more")
+
+
+def contributions(count: int) -> str:
+    return f"{count:,} contribution{'' if count == 1 else 's'}"
 
 # Focuses every visible focusable in the active stop and reports any that end up off screen,
 # under the header or the waypoints, or covered by something else.
@@ -201,32 +210,41 @@ class RidgeFixesTests(unittest.TestCase):
         self.assertEqual(page.evaluate("window.liveStops"), ["3"])
 
     # 5. Weekly values have a text equivalent, a keyboard control and tap support.
+    # Expectations come from the snapshot, so any busiest week (first, last or between) and any count work.
     def test_biggest_week_is_text_and_weeks_step_by_keyboard(self) -> None:
         page = self.new_page(reduced_motion="reduce")
         self.goto_home(page)
         self.walk(page, 1)
         ridge = self.stop(page, 1)
-        biggest = re.search(r"Biggest week: ([\d,]+), week of (\d{1,2} \w{3})\.", ridge.inner_text())
+        peak = WEEKS.index(max(WEEKS))
+        biggest = re.search(r"Biggest week: ([\d,]+), week of ([^.]+)\.", ridge.inner_text())
         self.assertIsNotNone(biggest)
+        self.assertEqual(biggest[1], f"{WEEKS[peak]:,}")
+        label = biggest[2]
         slider = ridge.get_by_role("slider", name="Weekly contributions")
         hash_before = page.evaluate("location.hash")
         slider.focus()
-        expect(slider).to_have_attribute("aria-valuetext", f"Week of {biggest[2]}: {biggest[1]} contributions")
-        start = int(slider.get_attribute("aria-valuenow"))
+        expect(slider).to_have_attribute("aria-valuenow", str(peak + 1))
+        expect(slider).to_have_attribute("aria-valuemax", str(len(WEEKS)))
+        expect(slider).to_have_attribute("aria-valuetext", f"Week of {label}: {contributions(WEEKS[peak])}")
         tip = page.locator("[data-tip]")
         expect(tip).to_have_css("opacity", "1")
-        expect(tip).to_contain_text(f"Week of {biggest[2]}")
+        expect(tip).to_contain_text(f"Week of {label}")
 
-        page.keyboard.press("ArrowLeft")
-        expect(slider).to_have_attribute("aria-valuenow", str(start - 1))
+        # Step away from the peak in whichever direction has a week.
+        key, step = ("ArrowLeft", -1) if peak > 0 else ("ArrowRight", 1)
+        page.keyboard.press(key)
+        expect(slider).to_have_attribute("aria-valuenow", str(peak + step + 1))
         text = slider.get_attribute("aria-valuetext")
         week, count = text.split(": ")
+        self.assertEqual(count, contributions(WEEKS[peak + step]))
         expect(tip).to_contain_text(week)
         expect(tip).to_contain_text(count)
         page.keyboard.press("End")
-        expect(slider).to_have_attribute("aria-valuenow", slider.get_attribute("aria-valuemax"))
+        expect(slider).to_have_attribute("aria-valuenow", str(len(WEEKS)))
         page.keyboard.press("Home")
         expect(slider).to_have_attribute("aria-valuenow", "1")
+        expect(slider).to_have_attribute("aria-valuetext", re.compile(f": {re.escape(contributions(WEEKS[0]))}$"))
         # The arrows stepped weeks, not stops.
         self.assertEqual(page.evaluate("location.hash"), hash_before)
         expect(page.locator('main section[data-stop="1"]:not([inert])')).to_have_count(1)
@@ -448,6 +466,92 @@ class RidgeFixesTests(unittest.TestCase):
         html = page.request.get(f"{self.base_url}/").text()
         self.assertIn('data-repos="snapshot"', html)
         self.assertEqual(re.findall(r'data-repo="([^"]+)"', html), [repo["name"] for repo in SNAPSHOT["repos"]])
+
+
+    # F8 1. Going Home hides the header mark; focus on it moves to Home's heading without scrolling.
+    def test_going_home_moves_focus_off_the_hidden_mark(self) -> None:
+        for motion in ("reduce", "no-preference"):
+            for how in ("1 key", "history back"):
+                with self.subTest(motion=motion, how=how):
+                    page = self.new_page(reduced_motion=motion)
+                    self.goto_home(page)
+                    self.walk(page, 3)
+                    mark = page.locator("header a[href]")
+                    mark.focus()
+                    expect(mark).to_be_focused()
+                    if how == "1 key":
+                        page.keyboard.press("1")
+                    else:
+                        page.go_back()
+                    expect(self.stop(page, 0).get_by_role("heading")).to_be_focused()
+                    expect(mark).to_have_attribute("aria-hidden", "true")
+                    self.assertEqual(page.evaluate("""() => [scrollX, scrollY,
+                      ...[...document.querySelectorAll('[data-home], main section')].map((el) => el.scrollTop)]"""), [0] * 7)
+
+    # F8 2. Old fragment links land on their stop in the static page, and the mounted page drops the anchors.
+    def test_legacy_fragments_land_on_their_stop_without_javascript(self) -> None:
+        for index, legacy in enumerate(LEGACY_HASHES):
+            with self.subTest(fragment=legacy):
+                page = self.new_page(java_script_enabled=False)
+                response = page.goto(f"{self.base_url}/{legacy}")
+                self.assertEqual(response.status, 200)
+                expect(self.stop(page, index).get_by_role("heading")).to_be_in_viewport()
+                if index:
+                    self.assertGreater(page.evaluate("scrollY"), 0)
+                    expect(self.stop(page, index - 1).get_by_role("heading")).not_to_be_in_viewport()
+        page = self.new_page(reduced_motion="reduce")
+        self.goto_home(page)
+        for legacy in LEGACY_HASHES:
+            expect(page.locator(legacy)).to_have_count(0)
+
+    # F8 3. Before mount the page claims only what a plain scrolling page does.
+    def test_static_page_labels_and_copy_match_a_plain_page(self) -> None:
+        page = self.new_page(java_script_enabled=False)
+        page.goto(f"{self.base_url}/")
+        mark = page.locator("header a[href]")
+        expect(mark).not_to_have_attribute("aria-hidden", "true")
+        expect(mark).not_to_have_attribute("tabindex", "-1")
+        page.keyboard.press("Tab")
+        expect(page.get_by_role("link", name="Skip to content")).to_be_focused()
+        page.keyboard.press("Tab")
+        expect(mark).to_be_focused()
+        expect(page.get_by_role("slider")).to_have_count(0)
+        expect(page.locator("[aria-current], [aria-keyshortcuts], [aria-expanded]")).to_have_count(0)
+        text = page.locator("body").inner_text()
+        for copy in WORKSPACE_COPY:
+            with self.subTest(static=copy):
+                self.assertNotIn(copy, text)
+        self.assertIn("The last 12 months", text)
+
+        page = self.new_page(reduced_motion="reduce")
+        self.goto_home(page)
+        mark = page.locator("header a[href]")
+        expect(mark).to_have_attribute("aria-hidden", "true")
+        expect(mark).to_have_attribute("tabindex", "-1")
+        expect(page.get_by_role("slider", name="Weekly contributions")).to_have_count(1)
+        for copy in WORKSPACE_COPY:
+            with self.subTest(mounted=copy):
+                expect(page.locator("main").get_by_text(copy)).to_have_count(1)
+
+    # F8 4. A touch-first device with a trackpad or mouse attached still gets keyboard hints.
+    def test_hybrid_touch_device_with_a_fine_pointer_shows_key_hints(self) -> None:
+        page = self.new_page(viewport={"width": 1280, "height": 800}, has_touch=True,
+                             user_agent=MAC_USER_AGENT, reduced_motion="reduce")
+        # Chromium cannot emulate a second pointer, so any-hover/any-pointer queries answer as a touch laptop would:
+        # it has both kinds, so every any-* value matches. Primary pointer queries stay emulated touch.
+        page.add_init_script("""(() => {
+          const real = window.matchMedia.bind(window);
+          const anyOnly = /^\\s*\\(any-(hover|pointer): [a-z]+\\)(\\s*,\\s*\\(any-(hover|pointer): [a-z]+\\))*\\s*$/;
+          window.matchMedia = (query) => {
+            const list = real(query);
+            if (anyOnly.test(query)) Object.defineProperty(list, 'matches', { value: true });
+            return list;
+          };
+        })()""")
+        self.goto_home(page)
+        self.assertTrue(page.evaluate("matchMedia('(hover: none) and (pointer: coarse)').matches"))
+        expect(page.get_by_role("button", name="Search", exact=True)).to_have_text("⌘K")
+        expect(page.get_by_role("button", name=re.compile("Search projects")).locator("kbd")).to_have_text("⌘K")
 
 
 if __name__ == "__main__":

@@ -1,19 +1,15 @@
 import { monthTotals, type GithubData } from "../../lib/github-data.ts";
 
+/** `legacy` is the stop's id from the first Ridge draft; old links to it still land on the stop. */
 export const STOPS = [
-  { index: 0, id: "home", title: "Home" },
-  { index: 1, id: "activity", title: "Activity" },
-  { index: 2, id: "projects", title: "Projects" },
-  { index: 3, id: "contact", title: "Contact" },
+  { index: 0, id: "home", legacy: "arrival", title: "Home" },
+  { index: 1, id: "activity", legacy: "ridge", title: "Activity" },
+  { index: 2, id: "projects", legacy: "camp", title: "Projects" },
+  { index: 3, id: "contact", legacy: "signal", title: "Contact" },
 ] as const;
 export type StopIndex = (typeof STOPS)[number]["index"];
 
-const legacyHashes = new Map<string, StopIndex>([
-  ["#arrival", 0],
-  ["#ridge", 1],
-  ["#camp", 2],
-  ["#signal", 3],
-]);
+const legacyHashes = new Map<string, StopIndex>(STOPS.map(({ index, legacy }) => [`#${legacy}`, index]));
 
 export const number = new Intl.NumberFormat("en-GB");
 

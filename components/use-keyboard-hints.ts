@@ -1,17 +1,18 @@
 import { useSyncExternalStore } from "react";
 
-const touchQuery = "(hover: none) and (pointer: coarse)";
+// Any hovering or fine pointer counts, not just the primary one: a touch laptop with a trackpad still has keys.
+const keyboardQuery = "(any-hover: hover), (any-pointer: fine)";
 const appleShortcut = { text: "⌘K", aria: "Meta+K" };
 const controlShortcut = { text: "Ctrl K", aria: "Control+K" };
 
 function subscribe(notify: () => void) {
-  const media = window.matchMedia(touchQuery);
+  const media = window.matchMedia(keyboardQuery);
   media.addEventListener("change", notify);
   return () => media.removeEventListener("change", notify);
 }
 
 function getSnapshot() {
-  if (window.matchMedia(touchQuery).matches) return null;
+  if (!window.matchMedia(keyboardQuery).matches) return null;
   const data = "userAgentData" in navigator ? navigator.userAgentData : undefined;
   const platform = data && typeof data === "object" && "platform" in data && typeof data.platform === "string"
     ? data.platform
