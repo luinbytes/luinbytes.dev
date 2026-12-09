@@ -5,9 +5,16 @@ description: Verify luinbytes.dev route, metadata, interaction, and responsive U
 
 # Site verification
 
-- Run `npm run lint`, `npm run build`, and `npm run test:e2e` after the final implementation. The browser suite builds the production export once and owns its loopback preview server. Do not rebuild `out` while a verification server serves it.
-- Use `requirements-test.txt` with an isolated Python environment when the host lacks Playwright. Put its `bin` first in `PATH` for `npm run test:e2e`. Install Chromium with that environment's Playwright.
-- Run `npm run test:pond` when shared site behavior changes.
+- Run the gate from `AGENTS.md` after the final implementation.
+
+  ```sh
+  npm audit --audit-level=high
+  npm run lint
+  npm run test:unit
+  PATH="$PWD/.venv/bin:$PATH" npm run test:e2e
+  ```
+
+- Install `requirements-test.txt` and Playwright Chromium in the repo-local `.venv`. The browser suite builds the production export and owns its loopback preview server. Do not rebuild `out` while a verification server serves it.
 - Inspect fresh screenshots from `test-results/` at desktop and mobile sizes after the last visual edit. Check at least 320px, 390px, and 1440px widths, readable copy, focus, overflow, reduced motion, and content without JavaScript. Record PASS, REVISE, or BLOCK with the evidence and remaining manual acceptance.
-- `/` and `/privacy` are the sitemap entries. Keep retired routes in `LEGACY_ROUTES` removed. Check exported `out/privacy.html`, page-specific canonical/OG metadata, and the existing shared PNG.
+- Verify Ridge navigation, palette repo expansion, and all four stops without JavaScript. Check exported `out/privacy.html`, canonical and social metadata, and `public/share-cards/luinbytes-dev-ridge.png`. The sitemap lists `/`, and `/privacy` has `noindex`.
 - The test harness stops its own preview server. Stop any additional servers or browsers you start; retain only intentional evidence and remove temporary validation environments/scripts. Report exact working-tree state.

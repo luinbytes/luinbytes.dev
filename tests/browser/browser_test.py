@@ -1,4 +1,5 @@
 import http.client
+import json
 import os
 import re
 import select
@@ -212,6 +213,9 @@ class ProductionTests(unittest.TestCase):
                 self.assert_stop(page, name)
 
     def test_palette_shortcuts_open_a_repo_in_camp(self) -> None:
+        snapshot = json.loads(Path("data/github.json").read_text(encoding="utf-8"))
+        expected_repo = max(snapshot["repos"], key=lambda repo: len(repo["name"]))
+        name = expected_repo["name"]
         for shortcut in ("Meta+k", "Control+k"):
             with self.subTest(shortcut=shortcut):
                 page = self.new_page(reduced_motion="reduce")
@@ -221,16 +225,16 @@ class ProductionTests(unittest.TestCase):
                 expect(palette).to_be_visible()
                 search = palette.get_by_role("combobox", name="Search repos, stops and months")
                 expect(search).to_be_focused()
-                search.press_sequentially("vulkan-fudger")
-                expect(palette.get_by_role("option", selected=True)).to_contain_text("vulkan-fudger")
+                search.press_sequentially(name)
+                expect(palette.get_by_role("option", selected=True).locator("b")).to_have_text(name)
                 search.press("Enter")
                 expect(palette).to_be_hidden()
                 self.assert_stop(page, "Camp")
-                repo = page.get_by_role("button", name=re.compile(r"^vulkan-fudger\b"))
+                repo = page.get_by_role("button").filter(has=page.get_by_text(name, exact=True))
                 expect(repo).to_have_attribute("aria-expanded", "true")
                 link = page.get_by_role("link", name="View on GitHub")
                 expect(link).to_be_visible()
-                expect(link).to_have_attribute("href", "https://github.com/luinbytes/vulkan-fudger")
+                expect(link).to_have_attribute("href", expected_repo["url"])
 
     def test_signal_shows_contact_links(self) -> None:
         page = self.new_page(reduced_motion="reduce")

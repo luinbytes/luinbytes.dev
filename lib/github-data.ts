@@ -2,7 +2,7 @@ import snapshot from "../data/github.json" with { type: "json" };
 
 export type Repo = {
   name: string;
-  description: string;
+  description: string | null;
   language: string | null;
   pushedAt: string;
   url: string;
@@ -103,11 +103,14 @@ export function currentMonth(data: GithubData): { label: string; total: number; 
   return { label, total: month.total, dayCount: month.days.length };
 }
 
-export function relativeDay(isoDate: string, now: Date): string {
-  const date = calendarDate(isoDate);
-  const today = new Date(now.getFullYear(), now.getMonth(), now.getDate());
-  // Rounding keeps neighbouring dates one day apart across daylight saving changes.
-  const daysAgo = Math.round((today.getTime() - date.getTime()) / 86_400_000);
+function localDayAsUtc(date: Date): number {
+  // Compare local calendar dates in UTC so each day is exactly 24 hours apart.
+  return Date.UTC(date.getFullYear(), date.getMonth(), date.getDate());
+}
+
+export function relativeDay(iso: string, now: Date): string {
+  const date = iso.length === 10 ? calendarDate(iso) : new Date(iso);
+  const daysAgo = (localDayAsUtc(now) - localDayAsUtc(date)) / 86_400_000;
   if (daysAgo === 0) return "today";
   if (daysAgo === 1) return "yesterday";
   if (daysAgo > 1 && daysAgo < 30) return `${daysAgo} days ago`;
