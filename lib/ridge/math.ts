@@ -129,18 +129,30 @@ export const ridgeTop = (level: number, rise = RIDGE_RISE) => RIDGE_BASELINE - r
 /** Where along the year (0..1) the screen fraction `fx` falls; the Ridge stop (cam 1) spans fx 0.05..0.95. */
 export const ridgeU = (fx: number, cam: number) => (fx + cam - 1 - 0.05) / 0.9;
 
-/** Viewport position of the biggest week's peak. */
-export function summitOf(shape: RidgeShape, cam: number, rise = RIDGE_RISE) {
-  const u = shape.count > 1 ? shape.peak / (shape.count - 1) : 0;
-  return { x: u * 0.9 + 0.05 - (cam - 1), y: ridgeTop(shape.level(u), rise), week: shape.peak };
+/** Screen fraction of week `week`'s column on the front range. */
+export const weekX = (shape: RidgeShape, week: number, cam: number) =>
+  (shape.count > 1 ? week / (shape.count - 1) : 0) * 0.9 + 0.05 - (cam - 1);
+
+/** How much the weekly curve replaces the procedural range at year position `u`: 1 across the year, easing to 0 just past either end. */
+export const ridgeBlend = (u: number) => (u > -0.08 && u < 1.08 ? Math.min(1, Math.min(u + 0.08, 1.08 - u) / 0.12) : 0);
+
+/** The drawn front-range top at screen fraction `fx`: the procedural top `rough` blended into the weekly curve. */
+export function frontTop(shape: RidgeShape, fx: number, cam: number, rough: number, rise = RIDGE_RISE) {
+  const u = ridgeU(fx, cam);
+  const e = ridgeBlend(u);
+  return e ? rough + (ridgeTop(shape.level(clamp01(u)), rise) - rough) * e : rough;
 }
 
-/** The rise that keeps the summit at or below viewport fraction `minY` (never above the default, never flatter than MIN_RISE). */
+/**
+ * The rise that keeps the summit at or below viewport fraction `minY` (never above the default, never flatter than MIN_RISE).
+ * `u`, `rough` and `blend` are the year position, procedural top and blend weight in the summit's column, as `frontTop` draws them.
+ */
 export const MIN_RISE = 0.12;
-export function riseForSummitBelow(shape: RidgeShape, minY: number) {
-  const level = shape.level(shape.count > 1 ? shape.peak / (shape.count - 1) : 0);
-  if (!level || RIDGE_BASELINE - RIDGE_RISE * level >= minY) return RIDGE_RISE;
-  return Math.max(MIN_RISE, (RIDGE_BASELINE - minY) / level);
+export function riseForSummitBelow(shape: RidgeShape, minY: number, u = shape.count > 1 ? shape.peak / (shape.count - 1) : 0, rough = RIDGE_BASELINE, blend = 1) {
+  const level = shape.level(clamp01(u));
+  const top = (rise: number) => rough + (ridgeTop(level, rise) - rough) * blend;
+  if (!level || !blend || top(RIDGE_RISE) >= minY) return RIDGE_RISE;
+  return Math.max(MIN_RISE, (RIDGE_BASELINE - rough - (minY - rough) / blend) / level);
 }
 
 /** Dithered channel snapped to steps of 20 (both schemes). */

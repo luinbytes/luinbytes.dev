@@ -9,9 +9,10 @@ import {
   createRidgeShape,
   hexToRgb,
   noise,
+  ridgeTop,
   ridgeU,
-  summitOf,
   sunHeight,
+  weekX,
   type Rgb,
 } from "../lib/ridge/math.ts";
 import { createRidgeRenderer } from "../lib/ridge/index.ts";
@@ -60,15 +61,53 @@ test("smoothing is normalised so its highest sample is exactly 1", () => {
 
 test("summit is the biggest week, above the baseline, and pans with the camera", () => {
   const shape = createRidgeShape(WEEKS);
-  const s = summitOf(shape, 1);
+  const { canvas } = stubCanvas();
+  const r = createRidgeRenderer(canvas, { weeks: WEEKS });
+  const s = r.summit(1);
   assert.equal(s.week, 40);
   assert.ok(s.y < RIDGE_BASELINE, `y ${s.y}`);
   assert.ok(s.y >= RIDGE_BASELINE - 0.52 - 1e-12);
   assert.ok(Math.abs(ridgeU(s.x, 1) - 40 / 52) < 1e-12, "summit x lies on its week");
-  assert.ok(Math.abs(summitOf(shape, 2).x - (s.x - 1)) < 1e-12);
-  // The renderer exposes the same summit.
+  assert.ok(Math.abs(r.summit(2).x - (s.x - 1)) < 1e-12);
+  // Mid-year the weekly curve replaces the procedural range entirely.
+  assert.ok(Math.abs(s.y - ridgeTop(shape.level(40 / 52))) < 1e-12);
+  assert.deepEqual(r.crest(40, 1), { x: s.x, y: s.y });
+});
+
+// The drawn front-range top in column `x`, computed the prototype's way (see prototypeRender below).
+function prototypeFrontTop(weeks: number[], cssW: number, cssH: number, x: number, cam: number, t: number) {
+  const sm = (u: number) => { const f = u * (weeks.length - 1); let s = 0, n = 0; for (let i = 0; i < weeks.length; i++) { const g = Math.exp(-(((f - i) / 1.5) ** 2)); s += weeks[i] * g; n += g; } return s / n; };
+  const SMAX = Math.max(...Array.from({ length: 300 }, (_, i) => sm(i / 299)));
+  const W = Math.ceil(cssW / 4), VW = 1000 * (cssW / cssH) / 1.6, fx = x / W;
+  let top = .7 - noise((fx + cam) * VW + 6000 + t * 6) * .055;
+  const u = ridgeU(fx, cam);
+  if (u > -.08 && u < 1.08) { const e = Math.min(1, Math.min(u + .08, 1.08 - u) / .12); const r = .92 - .52 * sm(Math.max(0, Math.min(1, u))) / SMAX; top = top + (r - top) * e; }
+  return top;
+}
+
+test("summit sits on the drawn crest when the biggest week is at the year's edge", () => {
+  // Biggest week last: the renderer blends the curve with the procedural range there.
+  const weeks = WEEKS.map((v, i) => (i === 52 ? 900 : v));
   const { canvas } = stubCanvas();
-  assert.deepEqual(createRidgeRenderer(canvas, { weeks: WEEKS }).summit(1), s);
+  const r = createRidgeRenderer(canvas, { weeks });
+  r.resize(1024, 640);
+  const W = Math.ceil(1024 / 4);
+  for (const [cam, t] of [[1, 7], [1, 31.2], [1.1, 0]] as const) {
+    r.draw({ cam, t, scheme: "dark" });
+    const s = r.summit(cam);
+    assert.equal(s.week, 52);
+    const column = Math.round(s.x * W);
+    assert.equal(s.x, column / W, "summit x is a drawn column");
+    assert.ok(Math.abs(column / W - weekX(createRidgeShape(weeks), 52, cam)) < 1 / W);
+    const drawn = prototypeFrontTop(weeks, 1024, 640, column, cam, t);
+    assert.ok(Math.abs(s.y - drawn) < 1e-12, `cam ${cam} t ${t}: summit ${s.y} vs drawn ${drawn}`);
+    // The unblended curve would have put the leader elsewhere.
+    assert.ok(Math.abs(ridgeTop(createRidgeShape(weeks).level(1)) - drawn) > 1e-3);
+  }
+  // Fitting below a line uses the same blended height.
+  r.draw({ cam: 1, t: 31.2, scheme: "dark" });
+  r.fitSummitBelow(0.6);
+  assert.ok(Math.abs(r.summit(1).y - 0.6) < 1e-9, `fitted summit ${r.summit(1).y}`);
 });
 
 const luminance = ([r, g, b]: readonly number[]) => r * 0.2126 + g * 0.7152 + b * 0.0722;
