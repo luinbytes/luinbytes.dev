@@ -24,25 +24,29 @@ export type SiteRoute = {
 };
 
 const shareCard = {
-  image: `${siteConfig.siteUrl}/share-cards/luinbytes-dev-pond.png`,
-  imageAlt: "luinbytes.dev share card: the line “I get annoyed, then I build the missing thing.” beside a pixel-art pond with koi, lily pads and stepping stones.",
+  image: `${siteConfig.siteUrl}/share-cards/luinbytes-dev-ridge.png`,
+  imageAlt: "Lu over dithered mountains at dusk. A year of GitHub work, drawn as a mountain range.",
 };
 
+const description = "Lu builds Linux, Android and Rust software. A year of GitHub work, drawn as a mountain range.";
+// Dusk background in dark mode, Dawn in light mode.
+const themeColor = { light: "#eadcea", dark: "#090122" };
+
 const homeMetadata: RouteMetadata = {
-  title: "Lu — I make stubborn software behave",
-  socialTitle: "Lu — I make stubborn software behave",
-  description: "Lu makes stubborn software behave: native Android apps, agent systems, Linux tools, and practical software.",
-  socialDescription: "I make stubborn software behave. Native Android, agent systems, Linux tools, and practical software.",
+  title: "Lu",
+  socialTitle: "Lu",
+  description,
+  socialDescription: description,
   canonical: siteConfig.siteUrl,
   ...shareCard,
-  themeColor: { light: "#f5f0e6", dark: "#242d26" },
+  themeColor,
 };
 
 const notFoundRoute: SiteRoute = {
   path: "/404",
   output: "404.html",
   Component: NotFound,
-  metadata: { ...homeMetadata, themeColor: undefined, noindex: true },
+  metadata: { ...homeMetadata, title: "Not found | Lu", noindex: true },
 };
 
 const privacyDescription = "Privacy policy for Lu's personal software on luinbytes.dev.";
@@ -60,6 +64,7 @@ export const siteRoutes: readonly SiteRoute[] = [
       socialDescription: privacyDescription,
       canonical: `${siteConfig.siteUrl}/privacy`,
       ...shareCard,
+      themeColor,
       noindex: true,
     },
   },

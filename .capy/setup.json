@@ -26,8 +26,8 @@
       "command": "export PATH=\"$PWD/.venv/toolchain/node_modules/node/bin:$PWD/.venv/bin:$PATH\"\nnpm run check"
     },
     {
-      "name": "pond",
-      "command": "export PATH=\"$PWD/.venv/toolchain/node_modules/node/bin:$PWD/.venv/bin:$PATH\"\nnpm run test:pond"
+      "name": "unit",
+      "command": "export PATH=\"$PWD/.venv/toolchain/node_modules/node/bin:$PWD/.venv/bin:$PATH\"\nnpm run test:unit"
     },
     {
       "name": "e2e",
