@@ -15,6 +15,8 @@ import {
   type GithubData,
 } from "../lib/github-data.ts";
 import { isValidGithubSnapshot } from "../scripts/validate-github-data.mts";
+import { REPO_COUNT, repoFromGraphql, reposFromRest, restReposUrl, selectRepos, type Repo } from "../lib/github-repos.ts";
+import { CACHE_KEY, CACHE_MS, loadLiveRepos } from "../components/ridge/live-repos.ts";
 
 function fixture(start: string, days: number[]): GithubData {
   return {
@@ -109,6 +111,8 @@ test("the snapshot fetcher retains the 14 most recent pushes, including a repo w
   const script = join(scripts, "fetch-github-data.mjs");
   copyFileSync(new URL("../scripts/fetch-github-data.mjs", import.meta.url), script);
   copyFileSync(new URL("../scripts/validate-github-data.mts", import.meta.url), join(scripts, "validate-github-data.mts"));
+  mkdirSync(join(directory, "lib"));
+  copyFileSync(new URL("../lib/github-repos.ts", import.meta.url), join(directory, "lib", "github-repos.ts"));
   writeFileSync(join(directory, "gh"), '#!/bin/sh\nprintf "%s" "$GITHUB_FIXTURE"\n', { mode: 0o755 });
 
   const nodes = Array.from({ length: 15 }, (_, index) => ({
@@ -216,4 +220,138 @@ test("the committed GitHub snapshot matches the shared schema", () => {
   const pushes = githubData.repos.map((repo) => Date.parse(repo.pushedAt));
   assert.ok(pushes.every(Number.isFinite));
   assert.deepEqual(pushes, [...pushes].sort((a, b) => b - a));
+});
+
+// Live repo list: the REST client must select exactly what the GraphQL snapshot script selects.
+
+function restItem(repo: Repo | (Omit<Repo, "pushedAt"> & { pushedAt: string | null }), extra: Record<string, unknown> = {}) {
+  return {
+    id: 1, name: repo.name, full_name: `luinbytes/${repo.name}`, private: false, fork: false,
+    description: repo.description, language: repo.language, pushed_at: repo.pushedAt, html_url: repo.url,
+    owner: { login: "luinbytes" }, ...extra,
+  };
+}
+
+const sixteen = Array.from({ length: 16 }, (_, index) => ({
+  name: `repo-${index}`,
+  description: index === 1 ? null : `Description ${index}`,
+  language: index % 3 === 0 ? null : "Rust",
+  pushedAt: index === 2 ? null : `2026-12-${String(25 - index).padStart(2, "0")}T0${index % 10}:30:00Z`,
+  url: `https://github.com/luinbytes/repo-${index}`,
+}));
+
+test("repo selection keeps the 14 most recent pushes, skips unpushed repos and keeps null descriptions", () => {
+  const shuffled = [...sixteen].reverse();
+  const repos = selectRepos(shuffled);
+  assert.equal(repos.length, REPO_COUNT);
+  assert.deepEqual(repos.map((repo) => repo.name), sixteen.filter((repo) => repo.pushedAt).slice(0, 14).map((repo) => repo.name));
+  assert.equal(repos.find((repo) => repo.name === "repo-1")?.description, null);
+  assert.ok(repos.every((repo) => Object.keys(repo).sort().join() === "description,language,name,pushedAt,url"));
+});
+
+test("GraphQL and REST responses for the same repos select identical lists", () => {
+  const graphql = sixteen.map(({ language, ...repo }) => repoFromGraphql({ ...repo, primaryLanguage: language ? { name: language } : null }));
+  const rest = reposFromRest(sixteen.map((repo) => restItem(repo)), "luinbytes");
+  assert.deepEqual(rest, selectRepos(graphql));
+  assert.equal(rest?.[0].pushedAt, "2026-12-25T00:30:00Z");
+});
+
+test("REST validation rejects malformed bodies and skips private repos", () => {
+  const ok = sixteen.map((repo) => restItem(repo));
+  assert.equal(reposFromRest({ message: "API rate limit exceeded" }, "luinbytes"), null);
+  assert.equal(reposFromRest([], "luinbytes"), null);
+  assert.equal(reposFromRest("[]", "luinbytes"), null);
+  assert.equal(reposFromRest([...ok, { ...ok[0], name: 7 }], "luinbytes"), null);
+  assert.equal(reposFromRest([...ok, { ...ok[0], pushed_at: "soon" }], "luinbytes"), null);
+  assert.equal(reposFromRest([...ok, { ...ok[0], description: { html: "<b>" } }], "luinbytes"), null);
+  assert.equal(reposFromRest([{ ...ok[0], html_url: "https://evil.example/repo-0" }], "luinbytes"), null);
+  const withPrivate = reposFromRest([restItem({ ...sixteen[0], name: "secret", url: "https://github.com/luinbytes/secret" }, { private: true }), ...ok], "luinbytes");
+  assert.ok(withPrivate && !withPrivate.some((repo) => repo.name === "secret"));
+  assert.equal(restReposUrl("luinbytes"), "https://api.github.com/users/luinbytes/repos?type=owner&sort=pushed&direction=desc&per_page=100");
+});
+
+function memoryStorage(initial: Record<string, string> = {}, broken = false) {
+  const store = new Map(Object.entries(initial));
+  return {
+    store,
+    storage: () => {
+      if (broken) throw new DOMException("blocked", "SecurityError");
+      return {
+        getItem: (key: string) => store.get(key) ?? null,
+        setItem: (key: string, value: string) => { store.set(key, value); },
+      } as Storage;
+    },
+  };
+}
+
+function fakeFetch(responses: (Response | Error | "hang")[]) {
+  const calls: { url: string; init: RequestInit }[] = [];
+  const fetch = (async (url: string, init: RequestInit) => {
+    calls.push({ url, init });
+    const next = responses.shift();
+    if (next === "hang") {
+      return new Promise((_, reject) => init.signal?.addEventListener("abort", () => reject(new DOMException("aborted", "AbortError"))));
+    }
+    if (next instanceof Error) throw next;
+    return next;
+  }) as typeof globalThis.fetch;
+  return { fetch, calls };
+}
+
+const restBody = () => JSON.stringify(sixteen.map((repo) => restItem(repo)));
+
+test("live repos are cached for ten minutes and revalidated with the ETag", async () => {
+  const { storage, store } = memoryStorage();
+  let clock = 1_000_000;
+  const now = () => clock;
+  const { fetch, calls } = fakeFetch([
+    new Response(restBody(), { status: 200, headers: { ETag: 'W/"abc"' } }),
+    new Response(null, { status: 304 }),
+  ]);
+  const first = await loadLiveRepos("luinbytes", { fetch, storage, now });
+  assert.equal(first?.length, 14);
+  assert.equal(calls.length, 1);
+  assert.equal(calls[0].url, restReposUrl("luinbytes"));
+  assert.equal(new Headers(calls[0].init.headers).get("If-None-Match"), null);
+  assert.ok(store.has(CACHE_KEY));
+
+  clock += CACHE_MS - 1;
+  assert.deepEqual(await loadLiveRepos("luinbytes", { fetch, storage, now }), first);
+  assert.equal(calls.length, 1, "a fresh cache entry answers without a request");
+
+  clock += 2;
+  assert.deepEqual(await loadLiveRepos("luinbytes", { fetch, storage, now }), first);
+  assert.equal(calls.length, 2);
+  assert.equal(new Headers(calls[1].init.headers).get("If-None-Match"), 'W/"abc"');
+  assert.equal(JSON.parse(store.get(CACHE_KEY) ?? "{}").savedAt, clock, "a 304 renews the cache");
+});
+
+test("live repos fall back to the snapshot on errors, rate limits, timeouts and bad JSON", async (t) => {
+  t.mock.timers.enable({ apis: ["setTimeout"] });
+  const cases: [string, Response | Error | "hang"][] = [
+    ["rate limit", new Response('{"message":"API rate limit exceeded"}', { status: 403 })],
+    ["too many requests", new Response("", { status: 429 })],
+    ["server error", new Response("", { status: 502 })],
+    ["malformed JSON", new Response("{not json", { status: 200 })],
+    ["wrong shape", new Response('{"items":[]}', { status: 200 })],
+    ["offline", new TypeError("Failed to fetch")],
+    ["timeout", "hang"],
+    ["304 without a cache", new Response(null, { status: 304 })],
+  ];
+  for (const [name, response] of cases) {
+    const { storage, store } = memoryStorage();
+    const { fetch } = fakeFetch([response]);
+    const result = loadLiveRepos("luinbytes", { fetch, storage });
+    if (response === "hang") t.mock.timers.tick(5000);
+    assert.equal(await result, null, name);
+    assert.equal(store.size, 0, `${name} caches nothing`);
+  }
+});
+
+test("live repos still load when storage throws or holds a corrupt entry", async () => {
+  for (const { storage } of [memoryStorage({}, true), memoryStorage({ [CACHE_KEY]: "{oops" }), memoryStorage({ [CACHE_KEY]: '{"savedAt":1,"etag":null,"repos":[{"name":"x"}]}' })]) {
+    const { fetch, calls } = fakeFetch([new Response(restBody(), { status: 200 })]);
+    assert.equal((await loadLiveRepos("luinbytes", { fetch, storage, now: () => 2 }))?.length, 14);
+    assert.equal(new Headers(calls[0].init.headers).get("If-None-Match"), null);
+  }
 });

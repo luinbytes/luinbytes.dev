@@ -1,12 +1,8 @@
 import snapshot from "../data/github.json" with { type: "json" };
 
-export type Repo = {
-  name: string;
-  description: string | null;
-  language: string | null;
-  pushedAt: string;
-  url: string;
-};
+import type { Repo } from "./github-repos.ts";
+
+export type { Repo };
 
 export type GithubData = {
   generatedAt: string;

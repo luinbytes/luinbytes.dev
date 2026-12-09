@@ -30,6 +30,29 @@ CONTACTS = {
 }
 
 
+GITHUB_API = "https://api.github.com/**"
+SNAPSHOT = json.loads((Path(__file__).resolve().parents[2] / "data" / "github.json").read_text(encoding="utf-8"))
+
+
+def fulfill_github(route, repos=None, status=200, headers=None, body=None) -> None:
+    """Answer a GitHub REST request with `repos` (snapshot-shaped dicts) as the API would return them."""
+    if body is None:
+        body = json.dumps([{
+            "name": repo["name"], "private": False, "description": repo["description"],
+            "language": repo["language"], "pushed_at": repo["pushedAt"], "html_url": repo["url"],
+        } for repo in (SNAPSHOT["repos"] if repos is None else repos)])
+    route.fulfill(status=status, content_type="application/json", body=body, headers={
+        "Access-Control-Allow-Origin": "*",
+        "Access-Control-Expose-Headers": "ETag",
+        **(headers or {}),
+    })
+
+
+def stub_github_api(page: Page) -> None:
+    """Browser tests never reach the real GitHub API: by default it answers with the committed snapshot."""
+    page.route(GITHUB_API, lambda route: fulfill_github(route))
+
+
 def test_port() -> int:
     configured_port = os.environ.get("E2E_PORT")
     if configured_port:
@@ -140,6 +163,7 @@ class ProductionTests(unittest.TestCase):
     def new_page(self, **options) -> Page:
         page = self.browser.new_page(**options)
         self.addCleanup(page.close)
+        stub_github_api(page)
         return page
 
     def goto_home(self, page: Page, fragment: str = "") -> None:
@@ -479,9 +503,18 @@ class ProductionTests(unittest.TestCase):
                     const connectionBlocked = await fetch('https://blocked.invalid/probe').then(
                         () => false, () => true
                     );
-                    return { ran: window.inlineScriptRan === true, connectionBlocked };
+                    const githubAllowed = await fetch('https://api.github.com/users/luinbytes/repos').then(
+                        (response) => response.ok, () => false
+                    );
+                    return { ran: window.inlineScriptRan === true, connectionBlocked, githubAllowed };
                 }""")
-                self.assertEqual(result, {"ran": False, "connectionBlocked": True})
+                self.assertEqual(result, {"ran": False, "connectionBlocked": True, "githubAllowed": True})
+                policy = page.locator('meta[http-equiv="Content-Security-Policy"]').get_attribute("content")
+                header_policy = self.request(path)[1]["Content-Security-Policy"]
+                for csp in (policy, header_policy):
+                    # GitHub's REST API is the only origin outside 'self', and only for connections.
+                    self.assertIn("connect-src 'self' https://api.github.com;", csp)
+                    self.assertEqual(re.findall(r"https?://[^\s;]+", csp), ["https://api.github.com"])
                 page.wait_for_function("""() =>
                     window.cspViolations.has('script-src-elem') &&
                     window.cspViolations.has('connect-src')

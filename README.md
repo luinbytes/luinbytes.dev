@@ -52,15 +52,25 @@ real 404 responses.
 ## GitHub data
 
 The Pages build refreshes `data/github.json` daily at 04:17 UTC and on push or
-manual deploys. Set the `GH_STATS_TOKEN` repository secret to a read-only,
-fine-grained personal access token from Lu's GitHub account. Public contribution
-data needs no repository permissions. Authenticating as Lu lets the API include
-private contribution counts available to that token.
+manual deploys. Set the `GH_STATS_TOKEN` repository secret to a classic personal
+access token from Lu's GitHub account with only the `read:user` scope (no repo
+scopes). GitHub documents `read:user` as the scope that lets
+`contributionsCollection` include private contribution counts.
 
 If the token is missing or the refresh fails or returns invalid data, Pages
 deploys the committed snapshot and logs a warning. Checks and tests use the
 committed snapshot offline. To update that snapshot locally, sign in with `gh`
 and run `npm run data:github`.
+
+The Projects list and the search palette's repo results also refresh live in the
+browser on each visit; contribution stats and the mountains stay on the daily
+rebuild. The page calls GitHub's public REST API without a token
+(`GET https://api.github.com/users/luinbytes/repos?type=owner&sort=pushed&direction=desc&per_page=100`)
+and picks repos with the same code as the snapshot script (`lib/github-repos.ts`).
+It caches the result in `sessionStorage` for 10 minutes and revalidates with the
+stored ETag, so 304 answers do not count against the 60-requests-an-hour limit.
+On a timeout (5 s), rate limit, error or malformed answer it keeps the committed
+snapshot silently.
 
 ## Deployment
 
