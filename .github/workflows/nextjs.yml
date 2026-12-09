@@ -16,7 +16,7 @@ concurrency:
 
 jobs:
   # Deploy gate: audit, lint and unit tests here, the build in `build`. The browser suite
-  # runs on every PR in checks.yml against the same code, so it is not repeated here.
+  # runs only on PRs (checks.yml); a direct push to master deploys without it.
   verify:
     runs-on: ubuntu-latest
     timeout-minutes: 10
