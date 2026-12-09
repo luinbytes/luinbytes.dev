@@ -123,8 +123,15 @@ their stylesheet and preload links. Run `node scripts/measure-page-assets.mjs`
 after a build to inspect each page's initial uncompressed JavaScript and CSS.
 
 Each production page contains a meta Content Security Policy. The policy limits
-scripts and connections to the same origin. It allows inline styles, and
-blocks inline JavaScript, embedded frames, plugins, and form submissions.
+scripts, styles, and images to the same origin and connections to the same
+origin plus `https://api.github.com`. It blocks inline JavaScript and inline
+style elements and attributes, embedded frames, plugins, workers, media,
+manifests, and form submissions, and requires Trusted Types for script sinks
+such as `innerHTML`. Every page also carries
+`<meta name="referrer" content="no-referrer">`. The site loads no third-party
+scripts, styles, or fonts, so it needs no subresource integrity hashes.
+A meta policy cannot set `frame-ancestors`, so framing protection depends on
+the response headers below.
 
 The local preview sends the full CSP from `scripts/security-policy.mjs` plus
 `frame-ancestors 'none'`, `X-Frame-Options: DENY`,
@@ -141,6 +148,15 @@ policy, while preview also sends the full policy as a response header.
 The QA report did not record production `Referrer-Policy`, so response header parity
 with preview's `no-referrer` is unverified. See the [dated public header evidence and policy
 differences](docs/security-headers.md) for earlier observations and coverage limits.
+
+On 9 December 2026, `https://luinbytes.dev/` sent the same response security
+headers and no `Referrer-Policy`, `Permissions-Policy`, or cross-origin isolation
+headers. GitHub Pages reported `https_enforced: false` and no certificate for the
+custom domain. Cloudflare redirects visitors from HTTP to HTTPS, but the Pages
+origin answered plain HTTP for `luinbytes.dev` with 200 and its HTTPS certificate
+did not cover the domain, so the Cloudflare-to-GitHub hop may be unencrypted.
+These headers and that hop are configured in Cloudflare and GitHub Pages
+settings, not in this repository.
 
 Pull requests run dependency auditing, lint, unit tests, and the production browser
 suite. Deployment actions use pinned commits, and only the deployment job receives
