@@ -189,7 +189,18 @@ test("the snapshot fetcher retains the 14 most recent pushes and rejects noncons
     },
   });
   assert.equal(failure.status, 1);
-  assert.equal(failure.stderr, "GitHub stats refresh failed: GitHub GraphQL did not return the requested data for luinbytes. INSUFFICIENT_SCOPES: Missing read:user\n");
+  assert.equal(failure.stderr, "GitHub stats refresh failed: GitHub GraphQL did not return the requested data for luinbytes. Errors: INSUFFICIENT_SCOPES.\n");
+  assert.equal(readFileSync(output, "utf8"), snapshot);
+
+  // A malformed credential makes fetch reject the header before any request, quoting it in the error.
+  const credential = "\nSYNTHETIC-credential-7f3a\n";
+  const rejected = spawnSync(process.execPath, [script], {
+    encoding: "utf8",
+    env: { ...process.env, PATH: directory + delimiter + process.env.PATH, GH_STATS_TOKEN: credential },
+  });
+  assert.equal(rejected.status, 1);
+  assert.equal(rejected.stderr, "GitHub stats refresh failed: unexpected TypeError.\n");
+  assert.ok(!rejected.stderr.includes("SYNTHETIC") && !rejected.stdout.includes("SYNTHETIC"));
   assert.equal(readFileSync(output, "utf8"), snapshot);
 });
 

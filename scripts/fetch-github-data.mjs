@@ -6,6 +6,8 @@ import { isValidGithubSnapshot } from "./validate-github-data.mts";
 
 const login = "luinbytes";
 const statsToken = process.env.GH_STATS_TOKEN;
+// Only these messages reach the log: they are fixed text plus API enums, never a credential.
+class RefreshError extends Error {}
 const requestSignal = AbortSignal.timeout(30_000);
 const query = `
   query RidgeSnapshot($login: String!, $endCursor: String) {
@@ -45,12 +47,12 @@ async function request(variables) {
     }));
   } catch (error) {
     if (error.code !== "ENOENT") {
-      throw new Error("GitHub GraphQL request via gh failed. Check gh auth status.");
+      throw new RefreshError("GitHub GraphQL request via gh failed. Check gh auth status.");
     }
   }
 
   const token = process.env.GITHUB_TOKEN;
-  if (!token) throw new Error("Install gh or set GITHUB_TOKEN to refresh the snapshot.");
+  if (!token) throw new RefreshError("Install gh or set GITHUB_TOKEN to refresh the snapshot.");
   return requestWithToken(body, token);
 }
 
@@ -62,18 +64,18 @@ async function requestWithToken(body, token) {
     signal: requestSignal,
     redirect: "error",
   });
-  if (!response.ok) throw new Error(`GitHub GraphQL request failed (HTTP ${response.status}).`);
+  if (!response.ok) throw new RefreshError(`GitHub GraphQL request failed (HTTP ${response.status}).`);
   return response.json();
 }
 
 async function loadUser(endCursor = null) {
   const { data, errors } = await request({ login, endCursor });
   if (errors?.length || data?.user?.login !== login) {
-    const reasons = (errors ?? []).map((error) => [error.type, error.message].filter(Boolean).join(": "));
-    throw new Error(`GitHub GraphQL did not return the requested data for ${login}.${reasons.length ? ` ${reasons.join("; ")}` : ""}`);
+    const types = (errors ?? []).map((error) => error?.type).filter((type) => /^[A-Z_]+$/.test(type ?? ""));
+    throw new RefreshError(`GitHub GraphQL did not return the requested data for ${login}.${types.length ? ` Errors: ${types.join(", ")}.` : ""}`);
   }
   if (statsToken && data.viewer?.login !== login) {
-    throw new Error(`GH_STATS_TOKEN must authenticate as ${login}, not ${data.viewer?.login ?? "an unknown account"}.`);
+    throw new RefreshError(`GH_STATS_TOKEN must authenticate as ${login}, not ${/^[A-Za-z0-9-]{1,39}$/.test(data.viewer?.login ?? "") ? data.viewer.login : "another account"}.`);
   }
   return data.user;
 }
@@ -87,7 +89,7 @@ async function generateSnapshot() {
   const firstDay = Date.parse(start);
   if (!Number.isFinite(firstDay) || !days.every((day, index) =>
     day?.date === new Date(firstDay + index * 86_400_000).toISOString().slice(0, 10))) {
-    throw new Error("GitHub returned nonconsecutive contribution dates.");
+    throw new RefreshError("GitHub returned nonconsecutive contribution dates.");
   }
 
   // Pages arrive newest push first; stop once they hold enough pushed repos to select from.
@@ -118,27 +120,25 @@ async function generateSnapshot() {
 
 async function main() {
   const snapshot = await generateSnapshot();
-  if (!isValidGithubSnapshot(snapshot)) throw new Error("GitHub returned an invalid snapshot.");
-  return snapshot;
+  if (!isValidGithubSnapshot(snapshot)) throw new RefreshError("GitHub returned an invalid snapshot.");
+  const directory = new URL("../data/", import.meta.url);
+  const output = new URL("github.json", directory);
+  const temporary = new URL(`.github-${randomUUID()}.tmp`, directory);
+  await mkdir(directory, { recursive: true });
+  try {
+    await writeFile(temporary, `${JSON.stringify(snapshot, null, 2)}\n`);
+    await rename(temporary, output);
+  } finally {
+    await rm(temporary, { force: true });
+  }
+  process.stdout.write(`Wrote data/github.json (${snapshot.calendar.days.length} days, ${snapshot.repos.length} repos).\n`);
 }
 
-let snapshot;
 try {
-  snapshot = await main();
+  await main();
 } catch (error) {
-  // Print only the message, with the token masked, so CI logs show why a refresh fell back.
-  const message = error instanceof Error ? error.message : String(error);
-  process.stderr.write(`GitHub stats refresh failed: ${statsToken ? message.replaceAll(statsToken, "***") : message}\n`);
+  // Any other error (e.g. undici rejecting a malformed credential) may quote the credential: print its name only.
+  const reason = error instanceof RefreshError ? error.message : `unexpected ${error instanceof Error ? error.name : "error"}.`;
+  process.stderr.write(`GitHub stats refresh failed: ${reason.replace(/\s+/g, " ")}\n`);
   process.exit(1);
 }
-const directory = new URL("../data/", import.meta.url);
-const output = new URL("github.json", directory);
-const temporary = new URL(`.github-${randomUUID()}.tmp`, directory);
-await mkdir(directory, { recursive: true });
-try {
-  await writeFile(temporary, `${JSON.stringify(snapshot, null, 2)}\n`);
-  await rename(temporary, output);
-} finally {
-  await rm(temporary, { force: true });
-}
-process.stdout.write(`Wrote data/github.json (${snapshot.calendar.days.length} days, ${snapshot.repos.length} repos).\n`);
