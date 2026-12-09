@@ -101,7 +101,7 @@ test("relativeDay puts the same push on each visitor's local calendar", (t) => {
   assert.equal(relativeDay(pushedAt, later), "9 Dec");
 });
 
-test("the snapshot fetcher retains the 14 most recent pushes, including a repo without a description", (t) => {
+test("the snapshot fetcher retains the 14 most recent pushes and rejects nonconsecutive calendars", (t) => {
   const directory = mkdtempSync(join(tmpdir(), "github-snapshot-"));
   t.after(() => rmSync(directory, { force: true, recursive: true }));
   const scripts = join(directory, "scripts");
@@ -129,52 +129,150 @@ test("the snapshot fetcher retains the 14 most recent pushes, including a repo w
       totalRepositoriesWithContributedCommits: 0,
       contributionCalendar: {
         totalContributions: 0,
-        weeks: [{ contributionDays: Array.from({ length: 360 }, () => ({
-          date: "2025-12-26",
+        weeks: [{ contributionDays: Array.from({ length: 360 }, (_, index) => ({
+          date: new Date(Date.UTC(2025, 11, 26 + index)).toISOString().slice(0, 10),
           contributionCount: 0,
         })) }],
       },
     },
   };
-  execFileSync(process.execPath, [script], { env: {
-    ...process.env,
-    PATH: directory + delimiter + process.env.PATH,
-    GH_STATS_TOKEN: "",
-    GITHUB_FIXTURE: JSON.stringify({ data: { user } }),
-  } });
+  const fetchSnapshot = () => execFileSync(process.execPath, [script], {
+    stdio: ["ignore", "pipe", "pipe"],
+    env: {
+      ...process.env,
+      PATH: directory + delimiter + process.env.PATH,
+      GH_STATS_TOKEN: "",
+      GITHUB_FIXTURE: JSON.stringify({ data: { user } }),
+    },
+  });
+  fetchSnapshot();
 
-  const { repos } = JSON.parse(readFileSync(join(directory, "data", "github.json"), "utf8"));
+  const output = join(directory, "data", "github.json");
+  const snapshot = readFileSync(output, "utf8");
+  const { repos } = JSON.parse(snapshot);
   assert.deepEqual(repos, nodes.slice(0, 14).map(({ primaryLanguage, ...repo }) => ({
     ...repo,
     language: primaryLanguage,
   })));
+
+  const { contributionDays } = user.contributionsCollection.contributionCalendar.weeks[0];
+  const originalDay = contributionDays[1].date;
+  for (const invalidDay of [contributionDays[0].date, contributionDays[2].date, "not-a-date"]) {
+    contributionDays[1].date = invalidDay;
+    assert.throws(fetchSnapshot, /GitHub returned nonconsecutive contribution dates/);
+    assert.equal(readFileSync(output, "utf8"), snapshot);
+  }
+  contributionDays[1].date = originalDay;
+  contributionDays.splice(1, 1);
+  assert.throws(fetchSnapshot, /GitHub returned nonconsecutive contribution dates/);
+  assert.equal(readFileSync(output, "utf8"), snapshot);
 });
 
-test("snapshot validation accepts 360 days and one to fourteen repos", () => {
-  assert.equal(isValidGithubSnapshot(githubData), true);
-  assert.equal(isValidGithubSnapshot({
-    ...githubData,
-    calendar: { ...githubData.calendar, days: githubData.calendar.days.slice(0, 360) },
-    repos: githubData.repos.slice(0, 1),
-  }), true);
-});
-
-test("snapshot validation rejects fewer than 360 days", () => {
-  assert.equal(isValidGithubSnapshot({
-    ...githubData,
-    calendar: { ...githubData.calendar, days: githubData.calendar.days.slice(0, 359) },
-  }), false);
-});
-
-test("snapshot validation rejects negative and fractional totals", () => {
-  for (const commits of [-1, 0.5]) {
-    assert.equal(isValidGithubSnapshot({ ...githubData, totals: { ...githubData.totals, commits } }), false);
+test("snapshot validation accepts calendars of 360 through 372 days", () => {
+  for (const length of [360, 372]) {
+    const snapshot = fixture("2024-02-29", Array.from({ length }, () => 0));
+    snapshot.login = "luinbytes";
+    snapshot.repos = githubData.repos.slice(0, 1);
+    snapshot.totals.publicRepos = 1;
+    assert.equal(isValidGithubSnapshot(snapshot), true);
   }
 });
 
-test("snapshot validation rejects empty or oversized repo lists", () => {
-  assert.equal(isValidGithubSnapshot({ ...githubData, repos: [] }), false);
-  assert.equal(isValidGithubSnapshot({ ...githubData, repos: [...githubData.repos, githubData.repos[0]] }), false);
+test("snapshot validation rejects out-of-range calendar lengths and invalid start dates", () => {
+  for (const length of [359, 373, 750]) {
+    const days = Array.from({ length }, (_, index) => index === 0 ? githubData.totals.contributions : 0);
+    assert.equal(isValidGithubSnapshot({ ...githubData, calendar: { ...githubData.calendar, days } }), false);
+  }
+  for (const start of ["2025-02-29", "2025-12-07T00:00:00Z", "2025-13-01"]) {
+    assert.equal(isValidGithubSnapshot({ ...githubData, calendar: { ...githubData.calendar, start } }), false);
+  }
+});
+
+test("snapshot validation requires non-negative safe integers for every count", () => {
+  for (const value of [-1, 0.5, Number.MAX_SAFE_INTEGER + 1, "1"]) {
+    const days = [value, ...githubData.calendar.days.slice(1)];
+    assert.equal(isValidGithubSnapshot({ ...githubData, calendar: { ...githubData.calendar, days } }), false);
+    for (const field of Object.keys(githubData.totals)) {
+      assert.equal(isValidGithubSnapshot({ ...githubData, totals: { ...githubData.totals, [field]: value } }), false);
+    }
+  }
+});
+
+test("snapshot validation rejects inconsistent totals", () => {
+  const { totals } = githubData;
+  for (const change of [
+    { contributions: totals.contributions + 1 },
+    { contributions: totals.contributions - 1 },
+    { commits: totals.contributions },
+    { reposTouched: totals.commits + 1 },
+    { publicRepos: githubData.repos.length - 1 },
+  ]) {
+    assert.equal(isValidGithubSnapshot({ ...githubData, totals: { ...totals, ...change } }), false);
+  }
+});
+
+test("snapshot validation limits repo lists to one through fourteen distinct repos", () => {
+  const [first] = githubData.repos;
+  const name = first.name.toUpperCase();
+  const extra = { ...first, name: "extra", url: "https://github.com/luinbytes/extra" };
+  for (const repos of [
+    [],
+    [extra, ...githubData.repos],
+    [first, first],
+    [first, { ...first, name, url: `https://github.com/luinbytes/${name}` }],
+  ]) {
+    assert.equal(isValidGithubSnapshot({ ...githubData, repos }), false);
+  }
+});
+
+test("snapshot validation requires GitHub repo URLs under luinbytes", () => {
+  const [repo] = githubData.repos;
+  for (const url of [
+    `http://github.com/luinbytes/${repo.name}`,
+    `https://example.com/luinbytes/${repo.name}`,
+    `https://github.com/another-user/${repo.name}`,
+    `${repo.url}?extra=1`,
+    "https://github.com/luinbytes/another-repo",
+  ]) {
+    assert.equal(isValidGithubSnapshot({ ...githubData, repos: [{ ...repo, url }] }), false);
+  }
+  assert.equal(isValidGithubSnapshot({ ...githubData, login: "another-user" }), false);
+  assert.equal(isValidGithubSnapshot({
+    ...githubData,
+    repos: [{ ...repo, name: "..", url: "https://github.com/luinbytes/.." }],
+  }), false);
+});
+
+test("snapshot validation orders repos by descending push time and allows ties", () => {
+  const [first, second] = githubData.repos;
+  assert.equal(isValidGithubSnapshot({ ...githubData, repos: [second, first] }), false);
+  assert.equal(isValidGithubSnapshot({
+    ...githubData,
+    repos: [first, { ...second, pushedAt: first.pushedAt }],
+  }), true);
+  assert.equal(isValidGithubSnapshot({
+    ...githubData,
+    repos: [
+      { ...first, pushedAt: `${first.pushedAt.slice(0, -1)}.001Z` },
+      { ...second, pushedAt: first.pushedAt },
+    ],
+  }), true);
+});
+
+test("snapshot validation requires real ISO 8601 UTC timestamps and rejects future snapshots", () => {
+  const [repo] = githubData.repos;
+  for (const invalid of [
+    "12/09/2026",
+    "2025-01-01",
+    "2025-01-01T00:00:00+00:00",
+    "2025-01-01T24:00:00Z",
+    "2025-02-29T00:00:00Z",
+  ]) {
+    assert.equal(isValidGithubSnapshot({ ...githubData, generatedAt: invalid }), false);
+    assert.equal(isValidGithubSnapshot({ ...githubData, repos: [{ ...repo, pushedAt: invalid }] }), false);
+  }
+  assert.equal(isValidGithubSnapshot({ ...githubData, generatedAt: "2024-02-29T00:00:00Z" }), true);
+  assert.equal(isValidGithubSnapshot({ ...githubData, generatedAt: new Date(Date.now() + 86_400_000).toISOString() }), false);
 });
 
 test("snapshot validation rejects missing fields and unparseable timestamps", () => {
@@ -189,6 +287,7 @@ test("snapshot validation rejects missing fields and unparseable timestamps", ()
 });
 
 test("the committed GitHub snapshot matches the shared schema", () => {
+  assert.equal(isValidGithubSnapshot(githubData), true);
   const date = /^\d{4}-\d{2}-\d{2}$/;
   const timestamp = /^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}(?:\.\d+)?Z$/;
   assert.deepEqual(Object.keys(githubData).sort(), ["calendar", "generatedAt", "login", "repos", "since", "totals"]);

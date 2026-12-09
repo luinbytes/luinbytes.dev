@@ -51,11 +51,13 @@ real 404 responses.
 
 ## GitHub data
 
-The Pages build refreshes `data/github.json` daily at 04:17 UTC and on push or
-manual deploys. Set the `GH_STATS_TOKEN` repository secret to a read-only,
-fine-grained personal access token from Lu's GitHub account. Public contribution
-data needs no repository permissions. Authenticating as Lu lets the API include
-private contribution counts available to that token.
+The Pages build refreshes `data/github.json` on `master` pushes, manual runs, and
+the 04:17 UTC daily schedule. Create the `github-stats` environment and restrict
+its deployment branches to `master`. Add `GH_STATS_TOKEN` there as a classic
+personal access token from Lu's GitHub account with only `read:user` so the API
+can include private contribution counts. Remove any repository-level copy of
+the secret. GitHub may delay or drop scheduled runs and disables scheduled
+workflows after 60 days of repository inactivity.
 
 If the token is missing or the refresh fails or returns invalid data, Pages
 deploys the committed snapshot and logs a warning. Checks and tests use the

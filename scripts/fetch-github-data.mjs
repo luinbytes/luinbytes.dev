@@ -82,6 +82,12 @@ async function generateSnapshot() {
   const contributions = user.contributionsCollection;
   const calendar = contributions.contributionCalendar;
   const days = calendar.weeks.flatMap((week) => week.contributionDays);
+  const start = days[0]?.date;
+  const firstDay = Date.parse(start);
+  if (!Number.isFinite(firstDay) || !days.every((day, index) =>
+    day?.date === new Date(firstDay + index * 86_400_000).toISOString().slice(0, 10))) {
+    throw new Error("GitHub returned nonconsecutive contribution dates.");
+  }
 
   const repos = [];
   let page = user.repositories;
@@ -104,7 +110,7 @@ async function generateSnapshot() {
     generatedAt: new Date().toISOString(),
     login: user.login,
     since: Number(user.createdAt.slice(0, 4)),
-    calendar: { start: days[0]?.date, days: days.map((day) => day.contributionCount) },
+    calendar: { start, days: days.map((day) => day.contributionCount) },
     totals: {
       contributions: calendar.totalContributions,
       commits: contributions.totalCommitContributions,
