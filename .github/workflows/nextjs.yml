@@ -15,8 +15,24 @@ concurrency:
   cancel-in-progress: false
 
 jobs:
+  # Deploy gate: audit, lint and unit tests here, the build in `build`. The browser suite
+  # runs on every PR in checks.yml against the same code, so it is not repeated here.
   verify:
-    uses: ./.github/workflows/checks.yml
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+        with:
+          ref: ${{ github.sha }}
+          persist-credentials: false
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4
+        with:
+          node-version: "22"
+          cache: npm
+      - run: npm ci
+      - run: npm audit --audit-level=high
+      - run: npm run lint
+      - run: npm run test:unit
 
   refresh:
     if: github.ref == 'refs/heads/master'
@@ -86,8 +102,6 @@ jobs:
         uses: actions/configure-pages@983d7736d9b0ae728b81ab479565c72886d7745b # v5
       - name: Install dependencies
         run: npm ci
-      - name: Check source
-        run: npm run lint
       - name: Download refreshed GitHub stats
         id: stats
         if: needs.refresh.result == 'success' && needs.refresh.outputs.artifact-id != ''
