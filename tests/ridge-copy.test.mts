@@ -2,14 +2,23 @@ import assert from "node:assert/strict";
 import test from "node:test";
 
 import type { GithubData } from "@/lib/github-data";
-import { createWheelGesture, ridgeHeadline, stopFromHash, weekLabel } from "../components/ridge/ridge-copy.ts";
+import { createWheelGesture, ridgeHeadline, stopFromHash, stopHash, weekLabel } from "../components/ridge/ridge-copy.ts";
 
 const data = (start: string, days: number[]) => ({ calendar: { start, days } }) as GithubData;
 
-test("stopFromHash maps stop hashes and ignores other targets", () => {
+test("section hashes use plain names and accept legacy links", () => {
+  for (const [index, hash, legacy] of [
+    [0, "#home", "#arrival"],
+    [1, "#activity", "#ridge"],
+    [2, "#projects", "#Camp"],
+    [3, "#contact", "#signal"],
+  ] as const) {
+    assert.equal(stopHash(index), hash);
+    assert.equal(stopFromHash(hash), index);
+    assert.equal(stopFromHash(legacy), index);
+  }
   assert.equal(stopFromHash(""), 0);
-  assert.equal(stopFromHash("#signal"), 3);
-  assert.equal(stopFromHash("#Camp"), 2);
+  assert.equal(stopFromHash("#"), 0);
   assert.equal(stopFromHash("#main"), null);
 });
 

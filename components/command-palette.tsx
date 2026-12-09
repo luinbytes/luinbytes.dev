@@ -1,8 +1,10 @@
-import { CalendarDays, Search } from "lucide-react";
+import { CalendarDays, Search, X } from "lucide-react";
 import { useId, useLayoutEffect, useMemo, useRef, useState, type KeyboardEvent } from "react";
 
 import { monthTotals, relativeDay, type GithubData } from "@/lib/github-data";
-import { buildPaletteItems, searchPalette, type PaletteItem, type StopIndex } from "@/lib/palette-search";
+import { buildPaletteItems, searchPalette, type PaletteItem } from "@/lib/palette-search";
+import { STOPS, type StopIndex } from "./ridge/ridge-copy";
+import { useKeyboardHints } from "./use-keyboard-hints";
 import styles from "./command-palette.module.css";
 
 type CommandPaletteProps = {
@@ -13,7 +15,7 @@ type CommandPaletteProps = {
   onOpenRepo(name: string): void;
 };
 
-const groupLabels = { stop: "Stops", repo: "Repos", month: "Months" };
+const groupLabels = { stop: "Sections", repo: "Projects", month: "Months" };
 const number = new Intl.NumberFormat("en-GB");
 const languageColors = new Map([
   ["Shell", "#89e051"], ["C++", "#f34b7d"], ["QML", "#44a51c"],
@@ -29,19 +31,19 @@ function highlight(text: string, term: string) {
   return <>{text.slice(0, start)}<mark>{text.slice(start, end)}</mark>{text.slice(end)}</>;
 }
 
-function Preview({ item }: { item: PaletteItem }) {
+function Preview({ item, showKeys }: { item: PaletteItem; showKeys: boolean }) {
   switch (item.kind) {
     case "repo":
       return (
         <>
-          <span className={styles.previewLabel}>Repo</span>
+          <span className={styles.previewLabel}>Project</span>
           <h2 translate="no">{item.title}</h2>
           {item.subtitle && <p>{item.subtitle}</p>}
           <dl className={styles.meta}>
             <dt>Language</dt><dd>{item.repo.language || "None"}</dd>
             <dt>Last push</dt>
             <dd><time dateTime={item.repo.pushedAt}>{relativeDay(item.repo.pushedAt, new Date())}</time></dd>
-            <dt>Opens in</dt><dd>Camp</dd>
+            <dt>Opens in</dt><dd>{STOPS[2].title}</dd>
           </dl>
         </>
       );
@@ -61,18 +63,18 @@ function Preview({ item }: { item: PaletteItem }) {
               } : undefined} />
             ))}
           </div>
-          <dl className={styles.meta}><dt>Opens in</dt><dd>Ridge</dd></dl>
+          <dl className={styles.meta}><dt>Opens in</dt><dd>{STOPS[1].title}</dd></dl>
         </>
       );
     }
     case "stop":
       return (
         <>
-          <span className={styles.previewLabel}>Stop 0{item.index + 1} of 04</span>
+          <span className={styles.previewLabel}>Section 0{item.index + 1} of 04</span>
           <h2>{item.title}</h2>
           <p>{item.subtitle}</p>
           <dl className={styles.meta}>
-            <dt>Keys</dt><dd>{item.index + 1}, or ← →</dd>
+            {showKeys && <><dt>Keys</dt><dd>{item.index + 1}, or ← →</dd></>}
             <dt>Link</dt><dd>{item.hash}</dd>
           </dl>
         </>
@@ -85,6 +87,7 @@ export function CommandPalette({ open, ...props }: CommandPaletteProps) {
 }
 
 function PaletteDialog({ onOpenChange, data, onGoStop, onOpenRepo }: Omit<CommandPaletteProps, "open">) {
+  const shortcut = useKeyboardHints();
   const dialogRef = useRef<HTMLDialogElement>(null);
   const inputRef = useRef<HTMLInputElement>(null);
   const closeRef = useRef<HTMLButtonElement>(null);
@@ -175,9 +178,9 @@ function PaletteDialog({ onOpenChange, data, onGoStop, onOpenRepo }: Omit<Comman
             name="q"
             spellCheck={false}
             autoComplete="off"
-            placeholder="Search repos, stops and months…"
+            placeholder="Search projects, sections and months…"
             role="combobox"
-            aria-label="Search repos, stops and months"
+            aria-label="Search projects, sections and months"
             aria-autocomplete="list"
             aria-controls={listId}
             aria-expanded="true"
@@ -186,7 +189,7 @@ function PaletteDialog({ onOpenChange, data, onGoStop, onOpenRepo }: Omit<Comman
             onChange={(event) => { setQuery(event.target.value); setSelectedIndex(0); }}
           />
           <button ref={closeRef} type="button" className={styles.close} aria-label="Close search" onClick={close}>
-            <kbd>esc</kbd>
+            {shortcut ? <kbd>esc</kbd> : <X size={18} aria-hidden="true" />}
           </button>
         </div>
         <div className={styles.body}>
@@ -244,18 +247,20 @@ function PaletteDialog({ onOpenChange, data, onGoStop, onOpenRepo }: Omit<Comman
             </div>
             {!count && (
               <p className={styles.empty} role="status">
-                Nothing matches “{query.trim()}”.<br />Try a repo name, a stop or a month.
+                Nothing matches “{query.trim()}”.<br />Try a project, section or month.
               </p>
             )}
           </div>
           <div className={styles.preview} aria-live="polite">
-            {activeItem && <Preview item={activeItem} />}
+            {activeItem && <Preview item={activeItem} showKeys={shortcut !== null} />}
           </div>
         </div>
         <div className={styles.footer}>
-          <span><kbd>↑</kbd><kbd>↓</kbd> move</span>
-          <span><kbd>↵</kbd> go there</span>
-          <span><kbd>⌘K</kbd> toggle</span>
+          {shortcut && <>
+            <span><kbd>↑</kbd><kbd>↓</kbd> move</span>
+            <span><kbd>↵</kbd> open</span>
+            <span><kbd>{shortcut.text}</kbd> toggle</span>
+          </>}
           <span className={styles.count}>{count} {count === 1 ? "result" : "results"}</span>
         </div>
       </div>

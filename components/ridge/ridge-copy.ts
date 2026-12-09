@@ -1,17 +1,29 @@
 import { monthTotals, type GithubData } from "../../lib/github-data.ts";
 
-export const STOPS = ["Arrival", "Ridge", "Camp", "Signal"] as const;
-export type StopIndex = 0 | 1 | 2 | 3;
+export const STOPS = [
+  { index: 0, id: "home", title: "Home" },
+  { index: 1, id: "activity", title: "Activity" },
+  { index: 2, id: "projects", title: "Projects" },
+  { index: 3, id: "contact", title: "Contact" },
+] as const;
+export type StopIndex = (typeof STOPS)[number]["index"];
+
+const legacyHashes = new Map<string, StopIndex>([
+  ["#arrival", 0],
+  ["#ridge", 1],
+  ["#camp", 2],
+  ["#signal", 3],
+]);
 
 export const number = new Intl.NumberFormat("en-GB");
 
-export const stopHash = (index: StopIndex) => `#${STOPS[index].toLowerCase()}`;
+export const stopHash = (index: StopIndex) => `#${STOPS[index].id}`;
 
-/** Stop for a location hash: "" is Arrival, an unknown hash (such as a skip-link target) is null. */
+/** An empty hash opens Home. Unknown anchors are left alone. */
 export function stopFromHash(hash: string): StopIndex | null {
   if (hash === "" || hash === "#") return 0;
-  const index = STOPS.findIndex((name) => `#${name.toLowerCase()}` === hash.toLowerCase());
-  return index < 0 ? null : (index as StopIndex);
+  const key = hash.toLowerCase();
+  return STOPS.find(({ index }) => stopHash(index) === key)?.index ?? legacyHashes.get(key) ?? null;
 }
 
 const plural = (n: number, word: string) => `${number.format(n)} ${word}${n === 1 ? "" : "s"}`;

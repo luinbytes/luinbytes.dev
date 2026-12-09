@@ -1,7 +1,7 @@
 import type { GithubData, monthTotals, Repo } from "@/lib/github-data";
+import { STOPS, stopHash, type StopIndex } from "../components/ridge/ridge-copy.ts";
 
 type Month = ReturnType<typeof monthTotals>[number];
-export type StopIndex = 0 | 1 | 2 | 3;
 
 type SearchText = { title: string; subtitle: string };
 export type PaletteItem = SearchText & (
@@ -10,12 +10,15 @@ export type PaletteItem = SearchText & (
   | { kind: "month"; month: Month }
 );
 
-const stops: PaletteItem[] = [
-  { kind: "stop", index: 0, hash: "#arrival", title: "Arrival", subtitle: "Where the walk starts" },
-  { kind: "stop", index: 1, hash: "#ridge", title: "Ridge", subtitle: "Last 12 months of contributions, drawn as mountains" },
-  { kind: "stop", index: 2, hash: "#camp", title: "Camp", subtitle: "What I pushed to most recently" },
-  { kind: "stop", index: 3, hash: "#signal", title: "Signal", subtitle: "Where to find me" },
+const stopDescriptions = [
+  "About Lu and his work on GitHub",
+  "Last 12 months of contributions, drawn as mountains",
+  "Repos by most recent push",
+  "Where to find Lu",
 ];
+const stops = STOPS.map(({ index, title }): PaletteItem => ({
+  kind: "stop", index, hash: stopHash(index), title, subtitle: stopDescriptions[index],
+}));
 
 const contributionCount = new Intl.NumberFormat("en-GB");
 

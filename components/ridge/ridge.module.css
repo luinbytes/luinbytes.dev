@@ -100,6 +100,7 @@
   font-size: 14px;
 }
 .pill[hidden] { display: none; }
+.pill svg { display: block; }
 
 .stop {
   position: fixed;
@@ -112,7 +113,7 @@
   pointer-events: none;
   will-change: transform, opacity;
 }
-/* Before the script places the stops, only Arrival shows. */
+/* Before the script places the stops, only Home shows. */
 .stop:not([data-stop="0"]) { opacity: 0; }
 .stop:not([inert]) { pointer-events: auto; }
 
@@ -176,13 +177,17 @@
 .stats dt { color: var(--dim); font-size: 14px; font-stretch: 95%; }
 .stats dd { margin: 0; font-size: 22px; font-weight: 500; font-variant-numeric: tabular-nums; white-space: nowrap; }
 
-.camp {
+.projects {
   display: grid;
   grid-template-columns: minmax(0, 1fr) minmax(0, 1.5fr);
   gap: 40px;
   align-items: start;
 }
-.camp .sub { max-width: 28ch; margin-top: 14px; }
+.projects .sub { max-width: 28ch; margin-top: 14px; }
+
+@media (width > 720px) {
+  .projects .title { font-size: clamp(64px, 9vw, 132px); }
+}
 
 .list {
   max-height: min(56vh, 520px);
@@ -303,7 +308,7 @@
 .track { position: relative; flex: 1; height: 1px; margin: 0 16px; background: var(--line); }
 
 @media (max-width: 720px) {
-  .camp { grid-template-columns: 1fr; gap: 16px; }
+  .projects { grid-template-columns: 1fr; gap: 16px; }
   .lede { max-width: 20ch; }
   /* Phones: the stats sit at the foot of the stop, below the summit, so the label has room above the peak. */
   .stats { column-gap: 24px; margin-top: auto; }
