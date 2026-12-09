@@ -77,3 +77,10 @@ export function createWheelGesture({ threshold = 60, gap = 220 } = {}) {
     return sum > 0 ? 1 : -1;
   };
 }
+
+/**
+ * A wheel delta in pixels: `deltaMode` 1 counts lines, 2 counts pages (one viewport height).
+ * A line is the body's 24px (16px type at 1.5), so one 3-line wheel notch (72px) clears the 60px step threshold.
+ */
+export const wheelPixels = (delta: number, deltaMode: number, pageHeight: number) =>
+  deltaMode === 1 ? delta * 24 : deltaMode === 2 ? delta * pageHeight : delta;

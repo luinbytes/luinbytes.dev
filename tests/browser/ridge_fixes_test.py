@@ -1,0 +1,292 @@
+"""Regression tests for the Ridge review fixes (F1). Stops are addressed by index, not name."""
+
+import os
+import re
+import signal
+import subprocess
+import unittest
+from pathlib import Path
+
+from playwright.sync_api import Page, expect, sync_playwright
+
+from browser_test import test_port, wait_for_preview
+
+SHORT_VIEWPORTS = ((844, 390), (667, 375), (568, 320))
+
+# Focuses every visible focusable in the active stop and reports any that end up off screen,
+# under the header or the waypoints, or covered by something else.
+CHECK_STOP_FOCUS = """(i) => {
+  const stop = document.querySelector(`main section[data-stop="${i}"]`);
+  const header = document.querySelector('header').getBoundingClientRect();
+  const nav = document.querySelector('nav').getBoundingClientRect();
+  const problems = [];
+  const targets = [...stop.querySelectorAll('a[href], button, [tabindex]')]
+    .filter((el) => el.getClientRects().length && el.getAttribute('role') !== 'slider');
+  for (const el of targets) {
+    el.focus();
+    const name = `${el.tagName} ${el.textContent.trim().slice(0, 30)}`;
+    if (document.activeElement !== el) { problems.push(`${name}: not focusable`); continue; }
+    const r = el.getBoundingClientRect();
+    if (r.top < header.bottom - 0.5 || r.bottom > nav.top + 0.5 || r.left < 0 || r.right > innerWidth + 0.5) {
+      problems.push(`${name}: ${Math.round(r.top)}..${Math.round(r.bottom)} outside ${Math.round(header.bottom)}..${Math.round(nav.top)}`);
+      continue;
+    }
+    const hit = document.elementFromPoint(r.left + Math.min(r.width / 2, 20), r.top + r.height / 2);
+    if (!hit || !el.contains(hit)) problems.push(`${name}: covered by ${hit && hit.tagName}`);
+  }
+  return { checked: targets.length, problems };
+}"""
+
+
+class RidgeFixesTests(unittest.TestCase):
+    @classmethod
+    def setUpClass(cls) -> None:
+        port = test_port()
+        cls.base_url = f"http://127.0.0.1:{port}"
+        server = subprocess.Popen(
+            ["npm", "run", "preview", "--", "--host", "127.0.0.1", "--port", str(port)],
+            stdout=subprocess.PIPE,
+            stderr=subprocess.STDOUT,
+            start_new_session=True,
+        )
+        cls.addClassCleanup(server.stdout.close)
+        cls.addClassCleanup(cls.stop_preview, server)
+        wait_for_preview(server, cls.base_url)
+        playwright = sync_playwright().start()
+        cls.addClassCleanup(playwright.stop)
+        cls.browser = playwright.chromium.launch()
+        cls.addClassCleanup(cls.browser.close)
+
+    @staticmethod
+    def stop_preview(server: subprocess.Popen) -> None:
+        if server.poll() is None:
+            os.killpg(server.pid, signal.SIGTERM)
+            try:
+                server.wait(timeout=10)
+            except subprocess.TimeoutExpired:
+                os.killpg(server.pid, signal.SIGKILL)
+                server.wait(timeout=10)
+
+    def new_page(self, **options) -> Page:
+        page = self.browser.new_page(**options)
+        self.addCleanup(page.close)
+        return page
+
+    def goto_home(self, page: Page, fragment: str = "") -> None:
+        response = page.goto(f"{self.base_url}/{fragment}")
+        self.assertEqual(response.status, 200)
+        expect(page.locator("[data-home][data-ready]")).to_have_count(1)
+        expect(page.locator("main section[inert]")).to_have_count(3)
+
+    @staticmethod
+    def stop(page: Page, index: int):
+        return page.locator(f'main section[data-stop="{index}"]')
+
+    def walk(self, page: Page, index: int) -> None:
+        page.keyboard.press(str(index + 1))
+        expect(page.locator(f'main section[data-stop="{index}"]:not([inert])')).to_have_count(1)
+        expect(page.locator("main section:not([inert])")).to_have_count(1)
+
+    @staticmethod
+    def point_on_graph(page: Page) -> dict:
+        """A viewport point where the week explorer (the range itself) is the topmost element."""
+        point = page.evaluate("""() => {
+          for (let fy = 0.92; fy > 0.45; fy -= 0.01) for (let fx = 0.3; fx < 0.9; fx += 0.05) {
+            const x = innerWidth * fx, y = innerHeight * fy;
+            if (document.elementFromPoint(x, y)?.hasAttribute('data-graph')) return { x, y };
+          }
+          return null;
+        }""")
+        assert point, "no part of the range is uncovered"
+        return point
+
+    # 1. Short viewports scroll the active stop and keep focused content clear of the chrome.
+    def test_short_viewports_reach_every_control_in_every_stop(self) -> None:
+        for width, height in SHORT_VIEWPORTS:
+            page = self.new_page(viewport={"width": width, "height": height}, is_mobile=True, has_touch=True, reduced_motion="reduce")
+            self.goto_home(page)
+            for index in range(4):
+                with self.subTest(viewport=f"{width}x{height}", stop=index):
+                    self.walk(page, index)
+                    result = page.evaluate(CHECK_STOP_FOCUS, index)
+                    self.assertGreater(result["checked"], 0)
+                    self.assertEqual(result["problems"], [])
+                    # The stop's last link or control can be scrolled fully above the waypoints.
+                    clear = page.evaluate("""(i) => {
+                      const stop = document.querySelector(`main section[data-stop="${i}"]`);
+                      stop.scrollTop = stop.scrollHeight;
+                      const last = [...stop.querySelectorAll('a[href], button, [tabindex="0"]')].filter((el) => el.getClientRects().length).at(-1);
+                      return last.getBoundingClientRect().bottom <= document.querySelector('nav').getBoundingClientRect().top + 0.5;
+                    }""", index)
+                    self.assertTrue(clear)
+
+    def test_wheel_scrolls_a_tall_stop_instead_of_walking(self) -> None:
+        page = self.new_page(viewport={"width": 844, "height": 390}, reduced_motion="reduce")
+        self.goto_home(page)
+        self.walk(page, 3)
+        hash_before = page.evaluate("location.hash")
+        page.mouse.move(422, 200)
+        page.mouse.wheel(0, 240)
+        page.wait_for_function("() => document.querySelector('main section[data-stop=\"3\"]').scrollTop > 0")
+        self.assertEqual(page.evaluate("location.hash"), hash_before)
+        expect(page.locator('main section[data-stop="3"]:not([inert])')).to_have_count(1)
+
+    # 2. The header home link hands focus to the first stop's heading.
+    def test_home_link_moves_focus_to_the_first_heading(self) -> None:
+        page = self.new_page(reduced_motion="reduce")
+        self.goto_home(page)
+        self.walk(page, 3)
+        mark = page.locator("header a[href]")
+        mark.focus()
+        page.keyboard.press("Enter")
+        expect(self.stop(page, 0).get_by_role("heading")).to_be_focused()
+        expect(mark).not_to_be_focused()
+
+    # 3. A direct jump leaves the stops it passes inert.
+    def test_direct_jump_keeps_passed_stops_inert(self) -> None:
+        page = self.new_page(reduced_motion="no-preference")
+        self.goto_home(page)
+        page.evaluate("""() => {
+          window.liveStops = [];
+          new MutationObserver((records) => {
+            for (const r of records) if (!r.target.inert) window.liveStops.push(r.target.dataset.stop);
+          }).observe(document.querySelector('main'), { subtree: true, attributes: true, attributeFilter: ['inert'] });
+        }""")
+        page.keyboard.press("4")
+        expect(page.locator('main section[data-stop="3"]:not([inert])')).to_have_count(1)
+        self.assertEqual(page.evaluate("window.liveStops"), ["3"])
+
+    # 5. Weekly values have a text equivalent, a keyboard control and tap support.
+    def test_biggest_week_is_text_and_weeks_step_by_keyboard(self) -> None:
+        page = self.new_page(reduced_motion="reduce")
+        self.goto_home(page)
+        self.walk(page, 1)
+        ridge = self.stop(page, 1)
+        biggest = re.search(r"Biggest week: ([\d,]+), week of (\d{1,2} \w{3})\.", ridge.inner_text())
+        self.assertIsNotNone(biggest)
+        slider = ridge.get_by_role("slider", name="Weekly contributions")
+        hash_before = page.evaluate("location.hash")
+        slider.focus()
+        expect(slider).to_have_attribute("aria-valuetext", f"Week of {biggest[2]}: {biggest[1]} contributions")
+        start = int(slider.get_attribute("aria-valuenow"))
+        tip = page.locator("[data-tip]")
+        expect(tip).to_have_css("opacity", "1")
+        expect(tip).to_contain_text(f"Week of {biggest[2]}")
+
+        page.keyboard.press("ArrowLeft")
+        expect(slider).to_have_attribute("aria-valuenow", str(start - 1))
+        text = slider.get_attribute("aria-valuetext")
+        week, count = text.split(": ")
+        expect(tip).to_contain_text(week)
+        expect(tip).to_contain_text(count)
+        page.keyboard.press("End")
+        expect(slider).to_have_attribute("aria-valuenow", slider.get_attribute("aria-valuemax"))
+        page.keyboard.press("Home")
+        expect(slider).to_have_attribute("aria-valuenow", "1")
+        # The arrows stepped weeks, not stops.
+        self.assertEqual(page.evaluate("location.hash"), hash_before)
+        expect(page.locator('main section[data-stop="1"]:not([inert])')).to_have_count(1)
+
+    def test_tapping_the_range_names_its_week(self) -> None:
+        page = self.new_page(viewport={"width": 390, "height": 844}, is_mobile=True, has_touch=True, reduced_motion="reduce")
+        self.goto_home(page)
+        self.walk(page, 1)
+        tip = page.locator("[data-tip]")
+        expect(tip).to_have_css("opacity", "0")
+        point = self.point_on_graph(page)
+        page.touchscreen.tap(point["x"], point["y"])
+        expect(tip).to_have_css("opacity", "1")
+        slider = self.stop(page, 1).get_by_role("slider", name="Weekly contributions")
+        week, count = slider.get_attribute("aria-valuetext").split(": ")
+        expect(tip).to_contain_text(week)
+        expect(tip).to_contain_text(count)
+
+    # 6. Without the script, the prerendered page is a readable static layout.
+    def test_failed_script_leaves_a_static_readable_page(self) -> None:
+        page = self.new_page()
+        page.route(re.compile(r".*\.js(\?.*)?$"), lambda route: route.abort())
+        response = page.goto(f"{self.base_url}/#camp")
+        self.assertEqual(response.status, 200)
+        expect(page.locator("[data-home]:not([data-ready])")).to_have_count(1)
+        sections = page.locator("main section")
+        expect(sections).to_have_count(4)
+        for index in range(4):
+            with self.subTest(stop=index):
+                section = self.stop(page, index)
+                self.assertEqual(section.evaluate("(el) => [getComputedStyle(el).opacity, getComputedStyle(el).position]"), ["1", "static"])
+                heading = section.get_by_role("heading")
+                heading.scroll_into_view_if_needed()
+                expect(heading).to_be_in_viewport()
+        expect(page.locator("nav [aria-current]")).to_have_count(0)
+        expect(page.locator("[aria-expanded]")).to_have_count(0)
+        contact = self.stop(page, 3).get_by_role("link").last
+        contact.scroll_into_view_if_needed()
+        expect(contact).to_be_in_viewport()
+
+    def test_no_javascript_shows_repo_details_as_plain_content(self) -> None:
+        page = self.new_page(java_script_enabled=False)
+        page.goto(f"{self.base_url}/")
+        repos = self.stop(page, 2).locator("li")
+        count = repos.count()
+        self.assertGreater(count, 0)
+        expect(page.locator("[aria-expanded]")).to_have_count(0)
+        expect(page.get_by_role("link", name="View on GitHub")).to_have_count(count)
+        for index in range(count):
+            expect(page.get_by_role("link", name="View on GitHub").nth(index)).to_be_visible()
+
+    def test_mounted_page_turns_repos_into_disclosures(self) -> None:
+        page = self.new_page(reduced_motion="reduce")
+        self.goto_home(page)
+        repos = self.stop(page, 2).locator("li")
+        expect(self.stop(page, 2).locator('button[aria-expanded="false"]')).to_have_count(repos.count())
+        expect(page.get_by_role("link", name="View on GitHub")).to_have_count(0)
+
+    # 7. Prerendered markup is inserted literally, `$` patterns included.
+    def test_prerender_slots_keep_dollar_patterns_literal(self) -> None:
+        payload = "$$ $& $' $` $1 $<x>"
+        entry = (Path(__file__).resolve().parents[2] / ".prerender" / "entry-server.js").as_uri()
+        script = (
+            f"import {{ fillSlot }} from {entry!r};"
+            f"process.stdout.write(fillSlot('<p><!--s--></p>', '<!--s-->', {payload!r}));"
+        )
+        result = subprocess.run(["node", "--input-type=module", "-e", script], capture_output=True, text=True, check=True)
+        self.assertEqual(result.stdout, f"<p>{payload}</p>")
+
+    # 9. The week tooltip clears once the camera leaves the stop.
+    def test_week_tooltip_clears_when_leaving_by_keyboard(self) -> None:
+        page = self.new_page(reduced_motion="reduce")
+        self.goto_home(page)
+        self.walk(page, 1)
+        point = self.point_on_graph(page)
+        page.mouse.move(point["x"], point["y"])
+        tip = page.locator("[data-tip]")
+        expect(tip).to_have_css("opacity", "1")
+        self.walk(page, 2)
+        expect(tip).to_have_css("opacity", "0")
+
+    # 10. Modified waypoint clicks keep native link behaviour.
+    def test_modified_waypoint_clicks_are_left_to_the_browser(self) -> None:
+        page = self.new_page(reduced_motion="reduce")
+        self.goto_home(page)
+        page.evaluate("""() => {
+          window.waypointClicks = [];
+          window.addEventListener('click', (e) => {
+            if (!e.target.closest('nav a')) return;
+            window.waypointClicks.push(e.defaultPrevented);
+            e.preventDefault(); // Keep the test in this tab.
+          });
+        }""")
+        waypoint = page.locator("nav a").nth(2)
+        for modifier in ("Shift", "ControlOrMeta"):
+            waypoint.click(modifiers=[modifier])
+        page.wait_for_function("() => window.waypointClicks.length === 2")
+        self.assertEqual(page.evaluate("window.waypointClicks"), [False, False])
+        expect(page.locator('main section[data-stop="0"]:not([inert])')).to_have_count(1)
+        waypoint.click()
+        page.wait_for_function("() => window.waypointClicks.length === 3")
+        self.assertEqual(page.evaluate("window.waypointClicks"), [False, False, True])
+        expect(page.locator('main section[data-stop="2"]:not([inert])')).to_have_count(1)
+
+
+if __name__ == "__main__":
+    unittest.main()

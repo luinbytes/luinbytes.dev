@@ -2,7 +2,7 @@ import assert from "node:assert/strict";
 import test from "node:test";
 
 import type { GithubData } from "@/lib/github-data";
-import { createWheelGesture, ridgeHeadline, stopFromHash, stopHash, weekLabel } from "../components/ridge/ridge-copy.ts";
+import { createWheelGesture, ridgeHeadline, stopFromHash, stopHash, weekLabel, wheelPixels } from "../components/ridge/ridge-copy.ts";
 
 const data = (start: string, days: number[]) => ({ calendar: { start, days } }) as GithubData;
 
@@ -44,4 +44,14 @@ test("wheel gesture steps once, then waits for the gesture to end", () => {
   assert.equal(wheel(40, 10), 1);
   for (let t = 20; t < 1500; t += 16) assert.equal(wheel(80, t), 0); // momentum tail
   assert.equal(wheel(-100, 2000), -1);
+});
+
+test("wheel deltas in lines and pages count as pixels", () => {
+  assert.equal(wheelPixels(-120, 0, 800), -120);
+  assert.equal(wheelPixels(3, 1, 800), 72);
+  assert.equal(wheelPixels(-1, 2, 800), -800);
+  // Raw line counts never reach the pixel threshold; one 3-line notch (Firefox's default) or one page does.
+  assert.equal(createWheelGesture()(3, 0), 0);
+  assert.equal(createWheelGesture()(wheelPixels(3, 1, 800), 0), 1);
+  assert.equal(createWheelGesture()(wheelPixels(-1, 2, 800), 0), -1);
 });

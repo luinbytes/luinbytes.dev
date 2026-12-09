@@ -5,14 +5,15 @@ import {
   RIDGE_RISE,
   clamp01,
   createRidgeShape,
+  frontTop,
   noise,
   quantise,
   riseForSummitBelow,
-  ridgeTop,
+  ridgeBlend,
   ridgeU,
   skyAt,
-  summitOf,
   sunHeight,
+  weekX,
   type RidgeScheme,
 } from "./math.ts";
 
@@ -28,7 +29,10 @@ export interface RidgeRenderer {
   resize(cssWidth: number, cssHeight: number): void;
   draw(frame: RidgeFrame): void;
   ridgeU(fx: number, cam: number): number;
+  /** The biggest week's peak, as last drawn (x snapped to its pixel column). */
   summit(cam: number): { x: number; y: number; week: number };
+  /** Any week's peak, as last drawn. */
+  crest(week: number, cam: number): { x: number; y: number };
   /** Lowers the front range so the summit sits at or below viewport fraction `minY` (0 restores the full height). */
   fitSummitBelow(minY: number): void;
 }
@@ -45,6 +49,7 @@ export function createRidgeRenderer(canvas: HTMLCanvasElement, { weeks }: { week
   if (!ctx) throw new Error("Ridge renderer needs a 2D canvas context");
   const shape = createRidgeShape(weeks);
   let rise = RIDGE_RISE;
+  let lastT = 0;
 
   let W = 0;
   let H = 0;
@@ -70,26 +75,29 @@ export function createRidgeRenderer(canvas: HTMLCanvasElement, { weeks }: { week
     }
   }
 
+  const vwide = () => (1000 * aspect) / 1.6;
+  const rough = (j: number, fx: number, cam: number, t: number) =>
+    BASE[j] - noise((fx + cam * PARALLAX[j]) * vwide() + j * 3000 + t * PARALLAX[j] * 6) * AMP[j];
+
+  function crest(week: number, cam: number) {
+    const fx = weekX(shape, week, cam);
+    // Snap to the column draw() computes, so the point sits exactly on the drawn crest.
+    const x = W ? Math.floor(fx * W) / W : fx;
+    return { x, y: frontTop(shape, x, cam, rough(2, x, cam, lastT), rise) };
+  }
+
   function draw({ cam, t, scheme }: RidgeFrame) {
     if (!img) return;
+    lastT = t;
     const { layers, haze, sun, bg, stars } = PALETTES[scheme];
     const skyRows = sky[scheme];
-    const vw = (1000 * aspect) / 1.6;
 
     for (let x = 0; x < W; x++) {
       const fx = x / W;
       for (let j = 0; j < 3; j++) {
-        const p = PARALLAX[j];
-        let top = BASE[j] - noise((fx + cam * p) * vw + j * 3000 + t * p * 6) * AMP[j];
-        if (j === 2) {
-          // Blend the front range into the weekly curve across the Ridge stop.
-          const u = ridgeU(fx, cam);
-          if (u > -0.08 && u < 1.08) {
-            const e = Math.min(1, Math.min(u + 0.08, 1.08 - u) / 0.12);
-            top += (ridgeTop(shape.level(clamp01(u)), rise) - top) * e;
-          }
-        }
-        tops[j * W + x] = top;
+        const top = rough(j, fx, cam, t);
+        // The front range blends into the weekly curve across the Ridge stop.
+        tops[j * W + x] = j === 2 ? frontTop(shape, fx, cam, top, rise) : top;
       }
     }
 
@@ -163,9 +171,12 @@ export function createRidgeRenderer(canvas: HTMLCanvasElement, { weeks }: { week
     resize,
     draw,
     ridgeU,
-    summit: (cam: number) => summitOf(shape, cam, rise),
+    summit: (cam: number) => ({ ...crest(shape.peak, cam), week: shape.peak }),
+    crest,
     fitSummitBelow: (minY: number) => {
-      rise = riseForSummitBelow(shape, minY);
+      const x = crest(shape.peak, 1).x;
+      const u = ridgeU(x, 1);
+      rise = riseForSummitBelow(shape, minY, u, rough(2, x, 1, lastT), ridgeBlend(u));
     },
   };
 }

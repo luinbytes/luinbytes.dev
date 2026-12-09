@@ -110,12 +110,21 @@
   justify-content: flex-start;
   padding-top: calc(env(safe-area-inset-top, 0px) + 92px);
   padding-bottom: 110px;
+  /* Short screens (landscape phones): the stop scrolls, and focus scrolling keeps clear of the header and the waypoints. */
+  overflow: hidden auto;
+  overscroll-behavior: contain;
+  scroll-padding: calc(env(safe-area-inset-top, 0px) + 64px) 0 calc(env(safe-area-inset-bottom, 0px) + 84px);
   pointer-events: none;
   will-change: transform, opacity;
 }
-/* Before the script places the stops, only Home shows. */
-.stop:not([data-stop="0"]) { opacity: 0; }
 .stop:not([inert]) { pointer-events: auto; }
+
+/* Until the script mounts (and if it never loads), the stops stack into one plain, scrolling page. */
+.home:not([data-ready]) { position: static; overflow: visible; }
+.home:not([data-ready]) :is(.sky, [data-needs-js]) { display: none; }
+.home:not([data-ready]) :is(.header, .way) { position: static; }
+.home:not([data-ready]) .stop { position: static; overflow: visible; padding-top: 48px; padding-bottom: 48px; pointer-events: auto; }
+.home:not([data-ready]) .list { max-height: none; }
 
 .big { align-self: flex-start; margin: 0; font-weight: 800; line-height: .88; letter-spacing: -.04em; text-wrap: balance; }
 .hero {
@@ -203,7 +212,7 @@
 .repo { border-top: 1px solid var(--line); }
 .repo:first-child { border-top: 0; }
 .repo:hover, .repo[data-open="true"] { background: var(--hi); }
-.repo button {
+.head {
   display: grid;
   grid-template-columns: minmax(0, 1fr) auto;
   gap: 4px 14px;
@@ -211,10 +220,10 @@
   padding: 13px 20px 0;
   text-align: left;
 }
-.repo button:focus-visible { outline-offset: -2px; }
+.head:focus-visible { outline-offset: -2px; }
 .repo b { font-size: 18px; font-weight: 500; overflow-wrap: anywhere; }
 .desc { grid-column: 1 / -1; color: var(--dim); font-size: 15px; }
-.repo:not([data-open="true"]) button { padding-bottom: 13px; }
+.repo:not([data-open="true"]) .head { padding-bottom: 13px; }
 .more { display: flex; align-items: center; gap: 16px; padding: 8px 20px 13px; }
 .more[hidden] { display: none; }
 .more a { color: var(--accent); }
@@ -260,6 +269,9 @@
 .summit[data-flip="true"]::after { right: 0; left: auto; }
 .summit b { display: block; font-size: 20px; font-variant-numeric: tabular-nums; }
 .summit span { white-space: nowrap; }
+
+/* The week explorer covers the range under the copy; focus outlines the range and the tip names the week. */
+.graph { position: absolute; inset: 45% 5% 8%; z-index: -1; border-radius: 12px; }
 
 .tip {
   position: fixed;
@@ -325,6 +337,17 @@
   .wp { justify-content: center; min-width: 44px; }
   .wp span { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); white-space: nowrap; }
   .tools { gap: 10px; }
+}
+
+/* Short screens (landscape phones): smaller type, tighter padding, and the search bar joins the flow below the intro. */
+@media (max-height: 500px) {
+  .stop {
+    padding-top: calc(env(safe-area-inset-top, 0px) + 72px);
+    padding-bottom: calc(env(safe-area-inset-bottom, 0px) + 84px);
+  }
+  .hero { font-size: min(clamp(120px, 22vw, 260px), 30vh); }
+  .title { font-size: min(clamp(64px, 11vw, 132px), 22vh); }
+  .bar { position: static; flex: none; width: min(640px, 100%); margin-top: 18px; transform: none; }
 }
 
 /* Dawn: the ranges are darker than the sky, so small text that can fall over them sits on light glass. */

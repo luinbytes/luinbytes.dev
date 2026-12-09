@@ -1,5 +1,5 @@
 import { Search } from "lucide-react";
-import { Fragment, useCallback, useEffect, useMemo, useRef, useState, useSyncExternalStore, type MouseEvent } from "react";
+import { Fragment, useCallback, useEffect, useMemo, useRef, useState, useSyncExternalStore, type KeyboardEvent as ReactKeyboardEvent, type MouseEvent } from "react";
 
 import { CommandPalette } from "@/components/command-palette";
 import { useKeyboardHints } from "@/components/use-keyboard-hints";
@@ -14,6 +14,7 @@ import {
   stopFromHash,
   stopHash,
   weekLabel,
+  wheelPixels,
   type StopIndex,
 } from "./ridge-copy";
 import styles from "./ridge.module.css";
@@ -34,6 +35,9 @@ const lightSchemeStore = mediaStore("(prefers-color-scheme: light)", false);
 
 const clamp01 = (v: number) => (v < 0 ? 0 : v > 1 ? 1 : v);
 const toStop = (i: number) => Math.max(0, Math.min(3, Math.round(i))) as StopIndex;
+const contributions = (n: number) => `${number.format(n)} contribution${n === 1 ? "" : "s"}`;
+/** Arrow, page and Home/End keys step the week explorer; anything else is left to the page. */
+const WEEK_STEPS: Record<string, number> = { ArrowLeft: -1, ArrowDown: -1, ArrowRight: 1, ArrowUp: 1, PageDown: -4, PageUp: 4, Home: -Infinity, End: Infinity };
 
 type Anim = {
   cam: number;
@@ -65,6 +69,12 @@ export function RidgeHome({ data }: { data: GithubData }) {
   const [paused, setPaused] = useState(false);
   // Relative push dates depend on today, so the prerender shows absolute dates until mount.
   const [now, setNow] = useState<Date | null>(null);
+  // Before mount (or if the script never loads) the page is a plain static layout; see .home:not([data-ready]).
+  const ready = now !== null;
+  // The week the explorer (and a tap on the range) last picked.
+  const [week, setWeek] = useState(peakWeek);
+  const weekRef = useRef(peakWeek);
+  const showWeekRef = useRef<(wi: number) => void>(() => {});
 
   const homeRef = useRef<HTMLDivElement>(null);
   const canvasRef = useRef<HTMLCanvasElement>(null);
@@ -128,7 +138,7 @@ export function RidgeHome({ data }: { data: GithubData }) {
       const gap = 8;
       let peak = s.y * window.innerHeight;
       for (const block of ridge.children) {
-        if (!(block instanceof HTMLElement)) continue;
+        if (!(block instanceof HTMLElement) || "graph" in block.dataset) continue;
         const top = block.offsetTop;
         const beside = block.offsetLeft > right + gap || block.offsetLeft + block.offsetWidth < left - gap;
         if (beside || top >= peak + gap) continue;
@@ -144,7 +154,8 @@ export function RidgeHome({ data }: { data: GithubData }) {
         const o = Math.max(0, 1 - Math.abs(cam - i) * 1.8);
         el.style.opacity = String(o);
         el.style.transform = `translateX(${(i - cam) * 38}vw)`;
-        const live = o > 0.6;
+        // Only the destination is interactive: stops the camera passes on a jump stay inert.
+        const live = i === a.target && o > 0.6;
         if (el.inert === live) {
           if (!live && el.contains(document.activeElement) && !a.focusNext) a.focusNext = () => headingRefs.current[a.target];
           el.inert = !live;
@@ -154,6 +165,7 @@ export function RidgeHome({ data }: { data: GithubData }) {
         a.focusNext()?.focus();
         a.focusNext = null;
       }
+      if (Math.abs(cam - 1) > 0.15) hideTip();
       home.style.setProperty("--wd", `${100 + Math.min(1, cam) * 25}%`);
       if (markRef.current) markRef.current.style.opacity = String(Math.min(1, cam * 2));
       const summit = summitRef.current;
@@ -185,8 +197,8 @@ export function RidgeHome({ data }: { data: GithubData }) {
         a.cam = a.target;
         if (drifting) a.t += 1.2;
       }
-      place();
       draw();
+      place();
       a.last = now;
       if (moving || drifting) a.raf = requestAnimationFrame(frame);
     };
@@ -200,8 +212,8 @@ export function RidgeHome({ data }: { data: GithubData }) {
       if (!live) return;
       renderer?.resize(window.innerWidth, window.innerHeight);
       fitSummit();
-      place();
       draw();
+      place();
     };
 
     const fromHash = () => {
@@ -232,40 +244,65 @@ export function RidgeHome({ data }: { data: GithubData }) {
 
     const wheel = createWheelGesture();
     const scrollable = (target: EventTarget | null) => (target as Element | null)?.closest?.("[data-scroll], dialog");
+    // On short screens a stop can be taller than the viewport and scrolls itself; vertical gestures there scroll it.
+    const overflows = (target: EventTarget | null) => {
+      const el = (target as Element | null)?.closest?.("[data-stop]");
+      return !!el && el.scrollHeight > el.clientHeight;
+    };
     const onWheel = (e: WheelEvent) => {
       if (e.ctrlKey || scrollable(e.target)) return;
-      const step = wheel(Math.abs(e.deltaX) > Math.abs(e.deltaY) ? e.deltaX : e.deltaY, e.timeStamp);
+      const across = Math.abs(e.deltaX) > Math.abs(e.deltaY);
+      if (!across && overflows(e.target)) return;
+      const step = wheel(wheelPixels(across ? e.deltaX : e.deltaY, e.deltaMode, window.innerHeight), e.timeStamp);
       if (step) go(a.target + step);
     };
 
-    let touch: [number, number] | null = null;
+    let touch: [number, number, boolean] | null = null;
     const onTouchStart = (e: TouchEvent) => {
-      touch = e.touches.length === 1 && !scrollable(e.target) ? [e.touches[0].clientX, e.touches[0].clientY] : null;
+      touch = e.touches.length === 1 && !scrollable(e.target) ? [e.touches[0].clientX, e.touches[0].clientY, overflows(e.target)] : null;
     };
     const onTouchEnd = (e: TouchEvent) => {
       if (!touch) return;
       const dx = e.changedTouches[0].clientX - touch[0];
       const dy = e.changedTouches[0].clientY - touch[1];
-      const v = Math.abs(dx) > Math.abs(dy) ? dx : dy;
-      if (Math.abs(v) > 50) go(a.target - Math.sign(v));
+      const across = Math.abs(dx) > Math.abs(dy);
+      const v = across ? dx : dy;
+      if (Math.abs(v) > 50 && (across || !touch[2])) go(a.target - Math.sign(v));
       touch = null;
     };
 
-    // Name the week under the pointer while Activity is in view.
+    // Name the week under the pointer (or the tap, or the explorer's pick) while Activity is in view.
     const tip = tipRef.current;
+    function hideTip() {
+      if (tip) tip.style.opacity = "0";
+    }
+    const showTip = (wi: number, x: number, y: number) => {
+      if (!tip) return;
+      tip.children[0].textContent = `Week of ${weekLabel(data.calendar.start, wi)}`;
+      tip.children[1].textContent = contributions(weeks[wi]);
+      tip.style.left = `${Math.min(window.innerWidth - 190, x + 14)}px`;
+      tip.style.top = `${y - 64}px`;
+      tip.style.opacity = "1";
+    };
+    showWeekRef.current = (wi) => {
+      if (!renderer || Math.abs(a.cam - 1) > 0.15) return;
+      const c = renderer.crest(wi, a.cam);
+      showTip(wi, c.x * window.innerWidth, c.y * window.innerHeight);
+    };
     const onPointer = (e: PointerEvent) => {
       if (!tip || !renderer) return;
-      const hide = () => { tip.style.opacity = "0"; };
-      if (e.pointerType === "touch" || Math.abs(a.cam - 1) > 0.15) return hide();
-      if ((e.target as Element | null)?.closest?.("a, button, h2, p, dl, header, nav, dialog")) return hide();
+      // Touch has no hover: a tap names its week, and swipes are left to navigation.
+      if (e.pointerType === "touch" && e.type === "pointermove") return;
+      if (Math.abs(a.cam - 1) > 0.15) return hideTip();
+      if ((e.target as Element | null)?.closest?.("a, button, h2, p, dl, header, nav, dialog")) return hideTip();
       const u = renderer.ridgeU(e.clientX / window.innerWidth, a.cam);
-      if (u < 0 || u > 1 || e.clientY < window.innerHeight * 0.45) return hide();
+      if (u < 0 || u > 1 || e.clientY < window.innerHeight * 0.45) return hideTip();
       const wi = Math.round(u * (weeks.length - 1));
-      tip.children[0].textContent = `Week of ${weekLabel(data.calendar.start, wi)}`;
-      tip.children[1].textContent = `${number.format(weeks[wi])} contribution${weeks[wi] === 1 ? "" : "s"}`;
-      tip.style.left = `${Math.min(window.innerWidth - 190, e.clientX + 14)}px`;
-      tip.style.top = `${e.clientY - 64}px`;
-      tip.style.opacity = "1";
+      if (e.type === "pointerdown") {
+        weekRef.current = wi;
+        setWeek(wi);
+      }
+      showTip(wi, e.clientX, e.clientY);
     };
 
     const onVisibility = () => {
@@ -296,6 +333,7 @@ export function RidgeHome({ data }: { data: GithubData }) {
     window.addEventListener("touchstart", onTouchStart, { passive: true });
     window.addEventListener("touchend", onTouchEnd, { passive: true });
     window.addEventListener("pointermove", onPointer, { passive: true });
+    window.addEventListener("pointerdown", onPointer, { passive: true });
     document.addEventListener("visibilitychange", onVisibility);
     return () => {
       live = false;
@@ -310,6 +348,7 @@ export function RidgeHome({ data }: { data: GithubData }) {
       window.removeEventListener("touchstart", onTouchStart);
       window.removeEventListener("touchend", onTouchEnd);
       window.removeEventListener("pointermove", onPointer);
+      window.removeEventListener("pointerdown", onPointer);
       document.removeEventListener("visibilitychange", onVisibility);
     };
   }, [data.calendar.start, go, weeks]);
@@ -325,15 +364,27 @@ export function RidgeHome({ data }: { data: GithubData }) {
     kickRef.current();
   }, [reduce, paused, light]);
 
-  const goLink = (i: StopIndex) => (e: MouseEvent<HTMLAnchorElement>) => {
+  // Plain primary clicks walk in place; modified or other-button clicks keep the browser's link behaviour.
+  const goLink = (i: StopIndex, focusHeading = false) => (e: MouseEvent<HTMLAnchorElement>) => {
+    if (e.button !== 0 || e.metaKey || e.ctrlKey || e.shiftKey || e.altKey) return;
     e.preventDefault();
+    if (focusHeading) anim.current.focusNext = () => headingRefs.current[i];
     go(i);
+  };
+  const onWeekKey = (e: ReactKeyboardEvent<HTMLDivElement>) => {
+    const step = WEEK_STEPS[e.key];
+    if (step === undefined || e.metaKey || e.ctrlKey || e.altKey) return;
+    e.preventDefault(); // Keeps the arrows from walking to another stop.
+    const wi = Math.max(0, Math.min(weeks.length - 1, weekRef.current + step));
+    weekRef.current = wi;
+    setWeek(wi);
+    showWeekRef.current(wi);
   };
   const stopRef = (i: number) => (el: HTMLElement | null) => { stopRefs.current[i] = el; };
   const headingRef = (i: number) => (el: HTMLHeadingElement | null) => { headingRefs.current[i] = el; };
 
   return (
-    <div ref={homeRef} className={styles.home} data-home="">
+    <div ref={homeRef} className={styles.home} data-home="" data-ready={ready ? "" : undefined}>
       <a
         className={styles.skip}
         href={stopHash(0)}
@@ -344,7 +395,7 @@ export function RidgeHome({ data }: { data: GithubData }) {
       <canvas ref={canvasRef} className={styles.sky} aria-hidden="true" />
 
       <header className={`${styles.header} ${styles.gut}`}>
-        <a ref={markRef} className={styles.mark} href={stopHash(0)} onClick={goLink(0)} aria-hidden={stop === 0} tabIndex={stop === 0 ? -1 : undefined}>Lu</a>
+        <a ref={markRef} className={styles.mark} href={stopHash(0)} onClick={goLink(0, true)} aria-hidden={stop === 0} tabIndex={stop === 0 ? -1 : undefined}>Lu</a>
         <div className={styles.tools}>
           <span className={styles.num} data-needs-js="">
             <span aria-hidden="true">{`0${stop + 1}/04`}</span>
@@ -377,7 +428,8 @@ export function RidgeHome({ data }: { data: GithubData }) {
             {headline.lead}<em>{headline.total}</em>{headline.rest}
           </h2>
           <p className={`${styles.px} ${styles.sub}`}>
-            The mountains in front are the last 12 months, one peak per week: {number.format(data.totals.contributions)} contributions in all. Point at any peak for its week.
+            The mountains in front are the last 12 months, one peak per week: {number.format(data.totals.contributions)} contributions in all.
+            {" "}Biggest week: {number.format(weeks[peakWeek] ?? 0)}, week of {weekLabel(data.calendar.start, peakWeek)}. Point at or tap any peak for its week.
           </p>
           <dl className={styles.stats}>
             <div><dt>Pull requests</dt><dd>{number.format(data.totals.pullRequests)}</dd></div>
@@ -387,6 +439,21 @@ export function RidgeHome({ data }: { data: GithubData }) {
             <div><dt>Longest streak</dt><dd>{number.format(longestStreak(data.calendar.days))} days</dd></div>
             <div><dt>Busiest day</dt><dd>{number.format(busiest.count)}, {shortDate(busiest.date)}</dd></div>
           </dl>
+          {/* The range as a keyboard control: arrow keys step through the weeks and name each one. */}
+          <div
+            className={styles.graph}
+            role="slider"
+            tabIndex={0}
+            aria-label="Weekly contributions"
+            aria-valuemin={1}
+            aria-valuemax={weeks.length}
+            aria-valuenow={week + 1}
+            aria-valuetext={`Week of ${weekLabel(data.calendar.start, week)}: ${contributions(weeks[week] ?? 0)}`}
+            data-graph=""
+            data-needs-js=""
+            onKeyDown={onWeekKey}
+            onFocus={(e) => { if (e.currentTarget.matches(":focus-visible")) showWeekRef.current(weekRef.current); }}
+          />
         </section>
 
         <section id={STOPS[2].id} ref={stopRef(2)} className={`${styles.stop} ${styles.gut}`} data-stop="2" aria-label={STOPS[2].title}>
@@ -399,20 +466,31 @@ export function RidgeHome({ data }: { data: GithubData }) {
               {data.repos.map((repo) => {
                 const open = openRepo === repo.name;
                 const panel = `repo-${repo.name}`;
+                const head = (
+                  <>
+                    <b translate="no">{repo.name}</b>
+                    <span className={styles.px}>{repo.language ?? ""}</span>
+                    {repo.description && <span className={styles.desc}>{repo.description}</span>}
+                  </>
+                );
                 return (
                   <li key={repo.name} className={styles.repo} data-open={open}>
-                    <button
-                      type="button"
-                      ref={(el) => { if (el) repoRefs.current.set(repo.name, el); else repoRefs.current.delete(repo.name); }}
-                      aria-expanded={open}
-                      aria-controls={panel}
-                      onClick={() => setOpenRepo(open ? null : repo.name)}
-                    >
-                      <b translate="no">{repo.name}</b>
-                      <span className={styles.px}>{repo.language ?? ""}</span>
-                      {repo.description && <span className={styles.desc}>{repo.description}</span>}
-                    </button>
-                    <div id={panel} className={styles.more} hidden={!open} data-repo-panel="">
+                    {ready ? (
+                      <button
+                        type="button"
+                        className={styles.head}
+                        ref={(el) => { if (el) repoRefs.current.set(repo.name, el); else repoRefs.current.delete(repo.name); }}
+                        aria-expanded={open}
+                        aria-controls={panel}
+                        onClick={() => setOpenRepo(open ? null : repo.name)}
+                      >
+                        {head}
+                      </button>
+                    ) : (
+                      // Static layout: no disclosure, every repo's details show.
+                      <div className={styles.head}>{head}</div>
+                    )}
+                    <div id={panel} className={styles.more} hidden={ready && !open} data-repo-panel="">
                       <span className={styles.px}>
                         Pushed <time dateTime={repo.pushedAt}>{now ? relativeDay(repo.pushedAt, now) : shortDate(repo.pushedAt, true)}</time>
                       </span>
@@ -440,7 +518,7 @@ export function RidgeHome({ data }: { data: GithubData }) {
         <b>{number.format(weeks[peakWeek] ?? 0)}</b>
         <span>week of {weekLabel(data.calendar.start, peakWeek)}</span>
       </div>
-      <div ref={tipRef} className={`${styles.glass} ${styles.tip}`} aria-hidden="true" data-needs-js="">
+      <div ref={tipRef} className={`${styles.glass} ${styles.tip}`} aria-hidden="true" data-needs-js="" data-tip="">
         <div />
         <div />
       </div>
@@ -449,7 +527,7 @@ export function RidgeHome({ data }: { data: GithubData }) {
         {STOPS.map(({ index, id, title }) => (
           <Fragment key={id}>
             {index > 0 && <span className={styles.track} aria-hidden="true" />}
-            <a className={styles.wp} href={stopHash(index)} aria-current={stop === index ? "step" : undefined} onClick={goLink(index)}>
+            <a className={styles.wp} href={stopHash(index)} aria-current={ready && stop === index ? "step" : undefined} onClick={goLink(index)}>
               <i aria-hidden="true" />
               <span>{title}</span>
             </a>
