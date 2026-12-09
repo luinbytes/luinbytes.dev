@@ -1,9 +1,9 @@
-/* Dusk (dark) and Paper (light) tokens; components read only these. */
+/* Dusk (dark) and Dawn (light) tokens; components read only these. */
 :root {
   color-scheme: dark;
   --bg: #090122;
   --ink: #f3eef8;
-  --dim: #b3a7cf;
+  --dim: #cbc2e2;
   --accent: #d77bbd;
   --line: rgb(243 238 248 / .18);
   --hi: rgb(215 123 189 / .14);
@@ -17,15 +17,15 @@
 @media (prefers-color-scheme: light) {
   :root {
     color-scheme: light;
-    --bg: #efe9da;
-    --ink: #1d1b2c;
-    --dim: #5d5a66;
-    --accent: #1d1b2c;
-    --line: rgb(29 27 44 / .18);
-    --hi: rgb(29 27 44 / .1);
-    --glass: rgb(239 233 218 / .75);
-    --glass2: rgb(239 233 218 / .96);
-    --scrim: rgb(239 233 218 / .5);
+    --bg: #eadcea;
+    --ink: #1f1838;
+    --dim: #554470;
+    --accent: #8e2a66;
+    --line: rgb(31 24 56 / .2);
+    --hi: rgb(142 42 102 / .1);
+    --glass: rgb(250 243 248 / .62);
+    --glass2: rgb(248 241 247 / .94);
+    --scrim: rgb(234 220 234 / .5);
   }
 }
 

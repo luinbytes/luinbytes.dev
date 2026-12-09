@@ -1,17 +1,18 @@
 import {
   BAYER,
-  DUSK,
-  PAPER,
+  PALETTES,
   PIXEL,
+  RIDGE_RISE,
   clamp01,
   createRidgeShape,
   noise,
-  paperInk,
-  quantiseDark,
+  quantise,
+  riseForSummitBelow,
   ridgeTop,
   ridgeU,
   skyAt,
   summitOf,
+  sunHeight,
   type RidgeScheme,
 } from "./math.ts";
 
@@ -28,6 +29,8 @@ export interface RidgeRenderer {
   draw(frame: RidgeFrame): void;
   ridgeU(fx: number, cam: number): number;
   summit(cam: number): { x: number; y: number; week: number };
+  /** Lowers the front range so the summit sits at or below viewport fraction `minY` (0 restores the full height). */
+  fitSummitBelow(minY: number): void;
 }
 
 // Per range, back to front: parallax factor, base height, noise amplitude, haze strength.
@@ -36,21 +39,19 @@ const BASE = [0.52, 0.6, 0.7];
 const AMP = [0.035, 0.045, 0.055];
 const HAZE = [0.5, 0.5, 0.32];
 
-/** Draws the dithered dusk landscape into `canvas` at 1/PIXEL resolution; CSS should scale it with `image-rendering: pixelated`. */
+/** Draws the dithered landscape (Dusk or Dawn) into `canvas` at 1/PIXEL resolution; CSS should scale it with `image-rendering: pixelated`. */
 export function createRidgeRenderer(canvas: HTMLCanvasElement, { weeks }: { weeks: readonly number[] }): RidgeRenderer {
   const ctx = canvas.getContext("2d");
   if (!ctx) throw new Error("Ridge renderer needs a 2D canvas context");
   const shape = createRidgeShape(weeks);
-  const [lay0, lay1, lay2] = DUSK.layers;
-  const layers = [lay0, lay1, lay2];
-  const { haze, sun, bg } = DUSK;
+  let rise = RIDGE_RISE;
 
   let W = 0;
   let H = 0;
   let aspect = 1;
   let img: ImageData | null = null;
   let tops = new Float64Array(0); // 3 rows of W range tops
-  let sky = new Float64Array(0); // H rows of rgb
+  const sky = { dark: new Float64Array(0), light: new Float64Array(0) }; // H rows of rgb per scheme
 
   function resize(cssWidth: number, cssHeight: number) {
     const w = Math.max(1, Math.ceil(cssWidth / PIXEL));
@@ -63,13 +64,16 @@ export function createRidgeRenderer(canvas: HTMLCanvasElement, { weeks }: { week
     canvas.height = H;
     img = ctx!.createImageData(W, H);
     tops = new Float64Array(3 * W);
-    sky = new Float64Array(3 * H);
-    for (let y = 0; y < H; y++) skyAt(y / H, sky, y * 3);
+    for (const scheme of ["dark", "light"] as const) {
+      const rows = (sky[scheme] = new Float64Array(3 * H));
+      for (let y = 0; y < H; y++) skyAt(y / H, rows, y * 3, PALETTES[scheme].sky);
+    }
   }
 
   function draw({ cam, t, scheme }: RidgeFrame) {
     if (!img) return;
-    const light = scheme === "light";
+    const { layers, haze, sun, bg, stars } = PALETTES[scheme];
+    const skyRows = sky[scheme];
     const vw = (1000 * aspect) / 1.6;
 
     for (let x = 0; x < W; x++) {
@@ -82,7 +86,7 @@ export function createRidgeRenderer(canvas: HTMLCanvasElement, { weeks }: { week
           const u = ridgeU(fx, cam);
           if (u > -0.08 && u < 1.08) {
             const e = Math.min(1, Math.min(u + 0.08, 1.08 - u) / 0.12);
-            top += (ridgeTop(shape.level(clamp01(u))) - top) * e;
+            top += (ridgeTop(shape.level(clamp01(u)), rise) - top) * e;
           }
         }
         tops[j * W + x] = top;
@@ -91,11 +95,9 @@ export function createRidgeRenderer(canvas: HTMLCanvasElement, { weeks }: { week
 
     const d = img.data;
     const sunX = 0.7 - cam * 0.08;
-    const sunY = 0.44;
+    const sunY = sunHeight(aspect);
     const sunR = 0.09;
     const starShift = Math.floor(cam * W * 0.25) * 12.9898;
-    const [pr, pg, pb] = PAPER[0];
-    const [ir, ig, ib] = PAPER[1];
 
     for (let y = 0; y < H; y++) {
       const ty = y / H;
@@ -120,9 +122,9 @@ export function createRidgeRenderer(canvas: HTMLCanvasElement, { weeks }: { week
           g = lg + (bg[1] - lg) * bgMix;
           b = lb + (bg[2] - lb) * bgMix;
         } else {
-          r = sky[y * 3];
-          g = sky[y * 3 + 1];
-          b = sky[y * 3 + 2];
+          r = skyRows[y * 3];
+          g = skyRows[y * 3 + 1];
+          b = skyRows[y * 3 + 2];
           const dx = (x / W - sunX) * aspect;
           const dist = Math.sqrt(dx * dx + dy * dy);
           if (dist < sunR) {
@@ -136,7 +138,7 @@ export function createRidgeRenderer(canvas: HTMLCanvasElement, { weeks }: { week
             g += (haze[1] - g) * m;
             b += (haze[2] - b) * m;
           }
-          if (!light && ty < 0.35) {
+          if (stars && ty < 0.35) {
             const h = Math.sin(x * 12.9898 + y * 78.233 + starShift) * 43758.5;
             if (h - Math.floor(h) > 0.996) {
               r += (255 - r) * 0.7;
@@ -148,16 +150,9 @@ export function createRidgeRenderer(canvas: HTMLCanvasElement, { weeks }: { week
 
         const th = BAYER[row + (x & 7)];
         const i = (y * W + x) * 4;
-        if (light) {
-          const ink = paperInk(r, g, b, th);
-          d[i] = ink ? ir : pr;
-          d[i + 1] = ink ? ig : pg;
-          d[i + 2] = ink ? ib : pb;
-        } else {
-          d[i] = quantiseDark(r, th);
-          d[i + 1] = quantiseDark(g, th);
-          d[i + 2] = quantiseDark(b, th);
-        }
+        d[i] = quantise(r, th);
+        d[i + 1] = quantise(g, th);
+        d[i + 2] = quantise(b, th);
         d[i + 3] = 255;
       }
     }
@@ -168,6 +163,9 @@ export function createRidgeRenderer(canvas: HTMLCanvasElement, { weeks }: { week
     resize,
     draw,
     ridgeU,
-    summit: (cam: number) => summitOf(shape, cam),
+    summit: (cam: number) => summitOf(shape, cam, rise),
+    fitSummitBelow: (minY: number) => {
+      rise = riseForSummitBelow(shape, minY);
+    },
   };
 }

@@ -2,14 +2,17 @@ import assert from "node:assert/strict";
 import test from "node:test";
 import {
   BAYER,
+  DAWN,
   DUSK,
-  PAPER,
+  MIN_RISE,
   RIDGE_BASELINE,
   createRidgeShape,
   hexToRgb,
   noise,
   ridgeU,
   summitOf,
+  sunHeight,
+  type Rgb,
 } from "../lib/ridge/math.ts";
 import { createRidgeRenderer } from "../lib/ridge/index.ts";
 
@@ -68,20 +71,84 @@ test("summit is the biggest week, above the baseline, and pans with the camera",
   assert.deepEqual(createRidgeRenderer(canvas, { weeks: WEEKS }).summit(1), s);
 });
 
-test("light scheme draws only the two Paper colours", () => {
+const luminance = ([r, g, b]: readonly number[]) => r * 0.2126 + g * 0.7152 + b * 0.0722;
+
+test("light scheme stays within Dawn's posterised colours", () => {
   const { canvas, state } = stubCanvas();
   const r = createRidgeRenderer(canvas, { weeks: WEEKS });
   r.resize(800, 500);
+  // Every Dawn pixel is a blend of Dawn's colours, then dithered by at most one 20-step either side.
+  const all: Rgb[] = [...DAWN.sky.map(([, c]) => c), ...DAWN.layers, DAWN.haze, DAWN.sun, DAWN.bg];
+  const lo = [0, 1, 2].map((k) => Math.min(...all.map((c) => c[k])) - 30);
+  const hi = [0, 1, 2].map((k) => Math.max(...all.map((c) => c[k])) + 30);
   for (const cam of [0, 1, 1.5, 3]) {
     r.draw({ cam, t: 7, scheme: "light" });
     const d = state.last!.data;
-    const seen = new Set<string>();
     for (let i = 0; i < d.length; i += 4) {
       assert.equal(d[i + 3], 255);
-      seen.add(`${d[i]},${d[i + 1]},${d[i + 2]}`);
+      for (let k = 0; k < 3; k++) {
+        const v = d[i + k];
+        assert.ok(v === 255 || v % 20 === 0, `cam ${cam}: channel ${v} is not posterised`);
+        assert.ok(v >= lo[k] && v <= hi[k], `cam ${cam}: channel ${k} = ${v} is outside Dawn's range ${lo[k]}..${hi[k]}`);
+      }
     }
-    assert.deepEqual([...seen].sort(), PAPER.map((c) => c.join(",")).sort(), `cam ${cam}`);
   }
+  // Dusk's night colours are outside that range, so the check can tell the schemes apart.
+  assert.ok(DUSK.bg.some((v, k) => v < lo[k]));
+});
+
+test("at the Ridge stop, Dawn's front range is darker than the sky above it", () => {
+  const { canvas, state } = stubCanvas();
+  const r = createRidgeRenderer(canvas, { weeks: WEEKS });
+  r.resize(1440, 900);
+  r.draw({ cam: 1, t: 0, scheme: "light" });
+  const { width: W, height: H, data } = state.last!;
+  const s = r.summit(1);
+  // Mean luminance of a 9 x 9 pixel window centred `dy` viewport fractions below the summit (negative: above).
+  const meanAt = (dy: number) => {
+    const cx = Math.round(s.x * W);
+    const cy = Math.round((s.y + dy) * H);
+    let sum = 0;
+    let n = 0;
+    for (let y = cy - 4; y <= cy + 4; y++) for (let x = cx - 4; x <= cx + 4; x++) {
+      const i = (y * W + x) * 4;
+      sum += luminance([data[i], data[i + 1], data[i + 2]]);
+      n++;
+    }
+    return sum / n;
+  };
+  const sky = meanAt(-0.06);
+  const range = meanAt(0.06);
+  assert.ok(range < sky * 0.75, `front range ${range.toFixed(1)} vs sky ${sky.toFixed(1)}`);
+  // Dawn has no stars: the upper sky holds no near-white specks.
+  let bright = 0;
+  for (let y = 0; y < Math.floor(H * 0.35); y++) for (let x = 0; x < W; x++) {
+    const i = (y * W + x) * 4;
+    if (data[i] === 255 && data[i + 1] === 255 && data[i + 2] === 255) bright++;
+  }
+  assert.equal(bright, 0);
+});
+
+test("fitSummitBelow lowers the summit without flattening the range entirely", () => {
+  const { canvas } = stubCanvas();
+  const r = createRidgeRenderer(canvas, { weeks: WEEKS });
+  const natural = r.summit(1);
+  r.fitSummitBelow(natural.y - 0.1); // already below: unchanged
+  assert.deepEqual(r.summit(1), natural);
+  r.fitSummitBelow(0.6);
+  assert.ok(Math.abs(r.summit(1).y - 0.6) < 1e-9, `summit ${r.summit(1).y}`);
+  assert.equal(r.summit(1).x, natural.x);
+  r.fitSummitBelow(5); // no room: keep the minimum rise
+  const level = createRidgeShape(WEEKS).level(40 / 52);
+  assert.ok(Math.abs(r.summit(1).y - (RIDGE_BASELINE - MIN_RISE * level)) < 1e-9);
+  r.fitSummitBelow(0);
+  assert.deepEqual(r.summit(1), natural);
+});
+
+test("the sun sits lower on portrait screens", () => {
+  assert.equal(sunHeight(1.6), 0.44);
+  assert.equal(sunHeight(1), 0.44);
+  assert.ok(sunHeight(390 / 844) > 0.64);
 });
 
 test("dark scheme draws only the 20-step dithered palette", () => {
@@ -110,11 +177,10 @@ test("resize sizes the canvas at 4px per pixel and reuses the buffer across fram
   assert.equal(state.last, first);
 });
 
-// Verbatim port of the prototype's render() (Pan motion, Dusk and Paper), used as the reference image.
-function prototypeRender(weeks: number[], cssW: number, cssH: number, cam: number, t: number, paper: boolean) {
+// Verbatim port of the prototype's render() (Pan motion, Dusk), used as the reference image.
+function prototypeRender(weeks: number[], cssW: number, cssH: number, cam: number, t: number) {
   const sky = DUSK.sky;
   const c = { skyC: sky, layC: DUSK.layers, hazeC: DUSK.haze, sunC: DUSK.sun, bgC: DUSK.bg };
-  const bitC = PAPER;
   const B = [[0,32,8,40,2,34,10,42],[48,16,56,24,50,18,58,26],[12,44,4,36,14,46,6,38],[60,28,52,20,62,30,54,22],[3,35,11,43,1,33,9,41],[51,19,59,27,49,17,57,25],[15,47,7,39,13,45,5,37],[63,31,55,23,61,29,53,21]];
   const mix = (a: readonly number[], b: readonly number[], t: number) => { t = t < 0 ? 0 : t > 1 ? 1 : t; return [a[0] + (b[0] - a[0]) * t, a[1] + (b[1] - a[1]) * t, a[2] + (b[2] - a[2]) * t]; };
   const sm = (u: number) => { const f = u * (weeks.length - 1); let s = 0, n = 0; for (let i = 0; i < weeks.length; i++) { const g = Math.exp(-(((f - i) / 1.5) ** 2)); s += weeks[i] * g; n += g; } return s / n; };
@@ -140,28 +206,27 @@ function prototypeRender(weeks: number[], cssW: number, cssH: number, cam: numbe
       const fx = x / W; let col = base;
       const dx = (fx - sunX) * aspect, dy = ty - sunY, r = Math.sqrt(dx * dx + dy * dy);
       if (r < sunR) col = mix(c.sunC, c.hazeC, r / sunR * .6); else if (r < sunR * 2.4) col = mix(col, c.hazeC, (1 - (r - sunR) / (sunR * 1.4)) * .35);
-      if (!paper && ty < .35) { const h = Math.sin((x * 12.9898 + y * 78.233) + Math.floor(cam * W * .25) * 12.9898) * 43758.5; if (h - Math.floor(h) > .996) col = mix(col, [255, 255, 255], .7); }
+      if (ty < .35) { const h = Math.sin((x * 12.9898 + y * 78.233) + Math.floor(cam * W * .25) * 12.9898) * 43758.5; if (h - Math.floor(h) > .996) col = mix(col, [255, 255, 255], .7); }
       for (let j = 0; j < 3; j++) { const tp = tops[j][x]; if (ty > tp) { const k = (ty - tp) * 4; col = mix(mix(c.layC[j], c.hazeC, (j === 2 ? .32 : .5) * (1 - k)), c.bgC, (ty - .74) * 2); } }
       const th = B[y & 7][x & 7] / 64 - .5, i = (y * W + x) * 4;
-      if (paper) { let L = (col[0] * .3 + col[1] * .55 + col[2] * .15) / 255; L = Math.min(1, L * 1.9); L = 1 - L * .85; const o = bitC[L + th * .9 > .5 ? 1 : 0]; d[i] = o[0]; d[i + 1] = o[1]; d[i + 2] = o[2]; }
-      else for (let k = 0; k < 3; k++) d[i + k] = Math.max(0, Math.min(255, Math.round((col[k] + th * 34) / 20) * 20));
+      for (let k = 0; k < 3; k++) d[i + k] = Math.max(0, Math.min(255, Math.round((col[k] + th * 34) / 20) * 20));
       d[i + 3] = 255;
     }
   }
   return d;
 }
 
-test("matches the prototype's render pixel for pixel", () => {
+test("Dusk matches the prototype's render pixel for pixel", () => {
   const { canvas, state } = stubCanvas();
   const r = createRidgeRenderer(canvas, { weeks: WEEKS });
   r.resize(1024, 640);
-  for (const [cam, t, scheme] of [[0, 0, "dark"], [1, 12, "dark"], [1.6, 30, "light"], [3, 4.8, "dark"]] as const) {
-    r.draw({ cam, t, scheme });
-    const want = prototypeRender(WEEKS, 1024, 640, cam, t, scheme === "light");
+  for (const [cam, t] of [[0, 0], [1, 12], [1.6, 30], [3, 4.8]] as const) {
+    r.draw({ cam, t, scheme: "dark" });
+    const want = prototypeRender(WEEKS, 1024, 640, cam, t);
     const got = state.last!.data;
     let diff = 0;
     for (let i = 0; i < want.length; i++) if (want[i] !== got[i]) diff++;
-    assert.equal(diff, 0, `cam ${cam} ${scheme}: ${diff} channels differ`);
+    assert.equal(diff, 0, `cam ${cam}: ${diff} channels differ`);
   }
 });
 
