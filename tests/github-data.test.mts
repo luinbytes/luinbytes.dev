@@ -113,7 +113,14 @@ test("the snapshot fetcher retains the 14 most recent pushes and rejects noncons
   copyFileSync(new URL("../scripts/validate-github-data.mts", import.meta.url), join(scripts, "validate-github-data.mts"));
   mkdirSync(join(directory, "lib"));
   copyFileSync(new URL("../lib/github-repos.ts", import.meta.url), join(directory, "lib", "github-repos.ts"));
-  writeFileSync(join(directory, "gh"), '#!/bin/sh\nprintf "%s" "$GITHUB_FIXTURE"\n', { mode: 0o755 });
+  // Read the request like the real gh does: a stub that exits without reading stdin races
+  // spawnSync's input write and fails with EPIPE on Linux.
+  writeFileSync(join(directory, "gh"), [
+    "#!/bin/sh",
+    'request=$(cat)',
+    'case "$request" in *RidgeSnapshot*) printf "%s" "$GITHUB_FIXTURE" ;; *) exit 1 ;; esac',
+    "",
+  ].join("\n"), { mode: 0o755 });
 
   const nodes = Array.from({ length: 15 }, (_, index) => ({
     name: `repo-${index}`,
