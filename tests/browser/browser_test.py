@@ -492,7 +492,9 @@ class ProductionTests(unittest.TestCase):
             response = route.fetch()
             headers = dict(response.headers)
             headers.pop("content-security-policy", None)
-            route.fulfill(response=response, headers=headers)
+            # A parser-inserted inline script: only script-src can stop it, not Trusted Types.
+            body = response.text().replace("</body>", "<script>window.inlineScriptRan = true</script></body>", 1)
+            route.fulfill(response=response, headers=headers, body=body)
 
         for path in ("/", "/privacy", "/missing"):
             with self.subTest(path=path):
@@ -528,12 +530,13 @@ class ProductionTests(unittest.TestCase):
                         (response) => response.ok, () => false
                     );
                     return {
+                        injected: [...document.scripts].some(script => script.text.includes('inlineScriptRan')),
                         ran: window.inlineScriptRan === true, trustedTypesBlocked,
                         inlineStyleApplied, connectionBlocked, githubAllowed,
                     };
                 }""")
                 self.assertEqual(result, {
-                    "ran": False, "trustedTypesBlocked": True, "inlineStyleApplied": False,
+                    "injected": True, "ran": False, "trustedTypesBlocked": True, "inlineStyleApplied": False,
                     "connectionBlocked": True, "githubAllowed": True,
                 })
                 policy = page.locator('meta[http-equiv="Content-Security-Policy"]').get_attribute("content")
@@ -545,6 +548,9 @@ class ProductionTests(unittest.TestCase):
                     self.assertNotIn("'unsafe-inline'", csp)
                     self.assertIn("require-trusted-types-for 'script'", csp)
                     self.assertIn("img-src 'self';", csp)
+                    self.assertIn("media-src 'none';", csp)
+                    self.assertIn("manifest-src 'none';", csp)
+                    self.assertNotIn("upgrade-insecure-requests", csp)
                 page.wait_for_function("""() =>
                     window.cspViolations.has('require-trusted-types-for') &&
                     window.cspViolations.has('style-src-elem') &&
