@@ -3,6 +3,8 @@ name: Deploy site to Pages
 on:
   push:
     branches: ["master"]
+  schedule:
+    - cron: "17 4 * * *"
   workflow_dispatch:
 
 permissions:
@@ -39,6 +41,13 @@ jobs:
         run: npm ci
       - name: Check source
         run: npm run lint
+      - name: Refresh GitHub stats
+        env:
+          GH_STATS_TOKEN: ${{ secrets.GH_STATS_TOKEN }}
+        run: |
+          if [ -z "$GH_STATS_TOKEN" ] || ! node scripts/fetch-github-data.mjs 2>/dev/null; then
+            echo '::warning::GitHub stats refresh failed or GH_STATS_TOKEN is missing. Using the committed snapshot.'
+          fi
       - name: Build static site
         run: npm run build
       - name: Add custom domain

@@ -14,6 +14,7 @@ import {
   weeklyTotals,
   type GithubData,
 } from "../lib/github-data.ts";
+import { isValidGithubSnapshot } from "../scripts/validate-github-data.mts";
 
 function fixture(start: string, days: number[]): GithubData {
   return {
@@ -107,12 +108,13 @@ test("the snapshot fetcher retains the 14 most recent pushes, including a repo w
   mkdirSync(scripts);
   const script = join(scripts, "fetch-github-data.mjs");
   copyFileSync(new URL("../scripts/fetch-github-data.mjs", import.meta.url), script);
+  copyFileSync(new URL("../scripts/validate-github-data.mts", import.meta.url), join(scripts, "validate-github-data.mts"));
   writeFileSync(join(directory, "gh"), '#!/bin/sh\nprintf "%s" "$GITHUB_FIXTURE"\n', { mode: 0o755 });
 
   const nodes = Array.from({ length: 15 }, (_, index) => ({
     name: `repo-${index}`,
     description: index === 0 ? null : `Description ${index}`,
-    pushedAt: `2026-12-${20 - index}T00:30:00Z`,
+    pushedAt: `2026-12-${String(20 - index).padStart(2, "0")}T00:30:00Z`,
     primaryLanguage: null,
     url: `https://github.com/luinbytes/repo-${index}`,
   }));
@@ -121,15 +123,23 @@ test("the snapshot fetcher retains the 14 most recent pushes, including a repo w
     createdAt: "2018-01-01T00:00:00Z",
     repositories: { totalCount: nodes.length, pageInfo: { hasNextPage: false }, nodes },
     contributionsCollection: {
+      totalCommitContributions: 0,
+      totalPullRequestContributions: 0,
+      totalIssueContributions: 0,
+      totalRepositoriesWithContributedCommits: 0,
       contributionCalendar: {
         totalContributions: 0,
-        weeks: [{ contributionDays: [{ date: "2026-12-20", contributionCount: 0 }] }],
+        weeks: [{ contributionDays: Array.from({ length: 360 }, () => ({
+          date: "2025-12-26",
+          contributionCount: 0,
+        })) }],
       },
     },
   };
   execFileSync(process.execPath, [script], { env: {
     ...process.env,
     PATH: directory + delimiter + process.env.PATH,
+    GH_STATS_TOKEN: "",
     GITHUB_FIXTURE: JSON.stringify({ data: { user } }),
   } });
 
@@ -138,6 +148,44 @@ test("the snapshot fetcher retains the 14 most recent pushes, including a repo w
     ...repo,
     language: primaryLanguage,
   })));
+});
+
+test("snapshot validation accepts 360 days and one to fourteen repos", () => {
+  assert.equal(isValidGithubSnapshot(githubData), true);
+  assert.equal(isValidGithubSnapshot({
+    ...githubData,
+    calendar: { ...githubData.calendar, days: githubData.calendar.days.slice(0, 360) },
+    repos: githubData.repos.slice(0, 1),
+  }), true);
+});
+
+test("snapshot validation rejects fewer than 360 days", () => {
+  assert.equal(isValidGithubSnapshot({
+    ...githubData,
+    calendar: { ...githubData.calendar, days: githubData.calendar.days.slice(0, 359) },
+  }), false);
+});
+
+test("snapshot validation rejects negative and fractional totals", () => {
+  for (const commits of [-1, 0.5]) {
+    assert.equal(isValidGithubSnapshot({ ...githubData, totals: { ...githubData.totals, commits } }), false);
+  }
+});
+
+test("snapshot validation rejects empty or oversized repo lists", () => {
+  assert.equal(isValidGithubSnapshot({ ...githubData, repos: [] }), false);
+  assert.equal(isValidGithubSnapshot({ ...githubData, repos: [...githubData.repos, githubData.repos[0]] }), false);
+});
+
+test("snapshot validation rejects missing fields and unparseable timestamps", () => {
+  const [{ name, url, ...repo }] = githubData.repos;
+  assert.equal(isValidGithubSnapshot({ ...githubData, repos: [{ ...repo, name }] }), false);
+  assert.equal(isValidGithubSnapshot({ ...githubData, repos: [{ ...repo, url }] }), false);
+  const totals: Partial<GithubData["totals"]> = { ...githubData.totals };
+  delete totals.issues;
+  assert.equal(isValidGithubSnapshot({ ...githubData, totals }), false);
+  assert.equal(isValidGithubSnapshot({ ...githubData, generatedAt: undefined }), false);
+  assert.equal(isValidGithubSnapshot({ ...githubData, generatedAt: "yesterday" }), false);
 });
 
 test("the committed GitHub snapshot matches the shared schema", () => {

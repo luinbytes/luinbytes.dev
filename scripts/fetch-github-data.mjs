@@ -1,11 +1,15 @@
 import { execFileSync } from "node:child_process";
 import { randomUUID } from "node:crypto";
 import { mkdir, rename, rm, writeFile } from "node:fs/promises";
+import { isValidGithubSnapshot } from "./validate-github-data.mts";
 
 const login = "luinbytes";
 const repoCount = 14;
+const statsToken = process.env.GH_STATS_TOKEN;
+const requestSignal = AbortSignal.timeout(30_000);
 const query = `
   query RidgeSnapshot($login: String!, $endCursor: String) {
+    viewer { login }
     user(login: $login) {
       login
       createdAt
@@ -31,6 +35,8 @@ const query = `
 
 async function request(variables) {
   const body = JSON.stringify({ query, variables });
+  if (statsToken) return requestWithToken(body, statsToken);
+
   try {
     return JSON.parse(execFileSync("gh", ["api", "graphql", "--input", "-"], {
       input: body,
@@ -45,10 +51,16 @@ async function request(variables) {
 
   const token = process.env.GITHUB_TOKEN;
   if (!token) throw new Error("Install gh or set GITHUB_TOKEN to refresh the snapshot.");
+  return requestWithToken(body, token);
+}
+
+async function requestWithToken(body, token) {
   const response = await fetch("https://api.github.com/graphql", {
     method: "POST",
     headers: { Authorization: `Bearer ${token}`, "Content-Type": "application/json" },
     body,
+    signal: requestSignal,
+    redirect: "error",
   });
   if (!response.ok) throw new Error(`GitHub GraphQL request failed (HTTP ${response.status}).`);
   return response.json();
@@ -59,6 +71,9 @@ async function loadUser(endCursor = null) {
   if (errors?.length || data?.user?.login !== login) {
     throw new Error(`GitHub GraphQL did not return the requested data for ${login}.`);
   }
+  if (statsToken && data.viewer?.login !== login) {
+    throw new Error(`GH_STATS_TOKEN must authenticate as ${login}.`);
+  }
   return data.user;
 }
 
@@ -67,7 +82,6 @@ async function generateSnapshot() {
   const contributions = user.contributionsCollection;
   const calendar = contributions.contributionCalendar;
   const days = calendar.weeks.flatMap((week) => week.contributionDays);
-  if (days.length === 0) throw new Error("GitHub returned an empty contribution calendar.");
 
   const repos = [];
   let page = user.repositories;
@@ -86,15 +100,11 @@ async function generateSnapshot() {
     if (repos.length === repoCount || !page.pageInfo.hasNextPage) break;
     page = (await loadUser(page.pageInfo.endCursor)).repositories;
   }
-  if (repos.length !== repoCount) {
-    throw new Error(`GitHub returned ${repos.length} eligible repos. Expected ${repoCount}.`);
-  }
-
   return {
     generatedAt: new Date().toISOString(),
     login: user.login,
     since: Number(user.createdAt.slice(0, 4)),
-    calendar: { start: days[0].date, days: days.map((day) => day.contributionCount) },
+    calendar: { start: days[0]?.date, days: days.map((day) => day.contributionCount) },
     totals: {
       contributions: calendar.totalContributions,
       commits: contributions.totalCommitContributions,
@@ -108,6 +118,7 @@ async function generateSnapshot() {
 }
 
 const snapshot = await generateSnapshot();
+if (!isValidGithubSnapshot(snapshot)) throw new Error("GitHub returned an invalid snapshot.");
 const directory = new URL("../data/", import.meta.url);
 const output = new URL("github.json", directory);
 const temporary = new URL(`.github-${randomUUID()}.tmp`, directory);
