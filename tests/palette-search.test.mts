@@ -45,7 +45,9 @@ test("caps displayed groups while keeping counts of all hits", () => {
   assert.deepEqual(empty.groups.map(({ kind, items, count }) => [kind, items.length, count]), [
     ["stop", 4, 4], ["repo", 5, 13], ["month", 3, 13],
   ]);
-  assert.deepEqual(empty.groups[0].items.map(({ title }) => title), ["Arrival", "Ridge", "Camp", "Signal"]);
+  assert.deepEqual(empty.groups[0].items.map((item) => item.kind === "stop" && [item.title, item.hash]), [
+    ["Home", "#home"], ["Activity", "#activity"], ["Projects", "#projects"], ["Contact", "#contact"],
+  ]);
 
   const narrowed = searchPalette(items, "contrib");
   assert.equal(narrowed.count, 23);

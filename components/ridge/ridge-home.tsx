@@ -1,6 +1,8 @@
+import { Search } from "lucide-react";
 import { Fragment, useCallback, useEffect, useMemo, useRef, useState, useSyncExternalStore, type MouseEvent } from "react";
 
 import { CommandPalette } from "@/components/command-palette";
+import { useKeyboardHints } from "@/components/use-keyboard-hints";
 import { busiestDay, longestStreak, relativeDay, weeklyTotals, type GithubData } from "@/lib/github-data";
 import { createRidgeRenderer, type RidgeRenderer } from "@/lib/ridge";
 import {
@@ -29,8 +31,6 @@ function mediaStore(query: string, serverValue: boolean) {
 }
 const reducedMotionStore = mediaStore("(prefers-reduced-motion: reduce)", false);
 const lightSchemeStore = mediaStore("(prefers-color-scheme: light)", false);
-const noSubscribe = () => () => {};
-const isApple = () => /Mac|iPhone|iPad/.test(navigator.platform || navigator.userAgent);
 
 const clamp01 = (v: number) => (v < 0 ? 0 : v > 1 ? 1 : v);
 const toStop = (i: number) => Math.max(0, Math.min(3, Math.round(i))) as StopIndex;
@@ -57,8 +57,7 @@ export function RidgeHome({ data }: { data: GithubData }) {
 
   const reduce = useSyncExternalStore(...reducedMotionStore);
   const light = useSyncExternalStore(...lightSchemeStore);
-  const apple = useSyncExternalStore(noSubscribe, isApple, () => true);
-  const searchKey = apple ? "⌘K" : "Ctrl K";
+  const shortcut = useKeyboardHints();
 
   const [stop, setStop] = useState<StopIndex>(0);
   const [paletteOpen, setPaletteOpen] = useState(false);
@@ -114,7 +113,7 @@ export function RidgeHome({ data }: { data: GithubData }) {
     let label = { w: 0, h: 0, leader: 0 };
     const labelFlips = (x: number) => x + label.w > window.innerWidth - 16;
 
-    // The label and its leader stand above the biggest week's peak. Where they would cross the Ridge copy
+    // The label and its leader stand above the biggest week's peak. Where they would cross the Activity copy
     // (phones, or a peak under the text), lower the range until the peak clears every block above it.
     const fitSummit = () => {
       const el = summitRef.current;
@@ -206,8 +205,12 @@ export function RidgeHome({ data }: { data: GithubData }) {
     };
 
     const fromHash = () => {
-      const i = stopFromHash(window.location.hash);
-      if (i !== null) go(i, false);
+      const { hash } = window.location;
+      const i = stopFromHash(hash);
+      if (i === null) return;
+      const canonicalHash = stopHash(i);
+      if (hash && hash !== canonicalHash) window.history.replaceState(window.history.state, "", canonicalHash);
+      go(i, false);
     };
 
     const onKey = (e: KeyboardEvent) => {
@@ -248,7 +251,7 @@ export function RidgeHome({ data }: { data: GithubData }) {
       touch = null;
     };
 
-    // Name the week under the pointer while the Ridge stop is in view.
+    // Name the week under the pointer while Activity is in view.
     const tip = tipRef.current;
     const onPointer = (e: PointerEvent) => {
       if (!tip || !renderer) return;
@@ -333,7 +336,7 @@ export function RidgeHome({ data }: { data: GithubData }) {
     <div ref={homeRef} className={styles.home} data-home="">
       <a
         className={styles.skip}
-        href="#arrival"
+        href={stopHash(0)}
         onClick={(e) => { e.preventDefault(); headingRefs.current[stop]?.focus(); }}
       >
         Skip to content
@@ -341,33 +344,35 @@ export function RidgeHome({ data }: { data: GithubData }) {
       <canvas ref={canvasRef} className={styles.sky} aria-hidden="true" />
 
       <header className={`${styles.header} ${styles.gut}`}>
-        <a ref={markRef} className={styles.mark} href="#arrival" onClick={goLink(0)} aria-hidden={stop === 0} tabIndex={stop === 0 ? -1 : undefined}>Lu</a>
+        <a ref={markRef} className={styles.mark} href={stopHash(0)} onClick={goLink(0)} aria-hidden={stop === 0} tabIndex={stop === 0 ? -1 : undefined}>Lu</a>
         <div className={styles.tools}>
           <span className={styles.num} data-needs-js="">
             <span aria-hidden="true">{`0${stop + 1}/04`}</span>
-            <span className={styles.sr}>{`Stop ${stop + 1} of 4: ${STOPS[stop]}`}</span>
+            <span className={styles.sr}>{`Section ${stop + 1} of ${STOPS.length}: ${STOPS[stop].title}`}</span>
           </span>
           <button type="button" className={styles.pill} hidden={reduce} data-needs-js="" onClick={() => setPaused((p) => !p)}>
             {paused ? "Resume drift" : "Pause drift"}
           </button>
-          <button type="button" className={`${styles.pill} ${styles.num}`} aria-label="Search" aria-keyshortcuts="Meta+K Control+K /" data-needs-js="" onClick={() => setPaletteOpen(true)}>
-            {searchKey}
+          <button type="button" className={`${styles.pill} ${styles.num}`} aria-label="Search" aria-keyshortcuts={shortcut?.aria} data-needs-js="" onClick={() => setPaletteOpen(true)}>
+            {shortcut ? shortcut.text : <Search size={16} aria-hidden="true" />}
           </button>
         </div>
       </header>
 
       <main>
-        <section id="arrival" ref={stopRef(0)} className={`${styles.stop} ${styles.gut}`} data-stop="0" aria-label="Arrival">
+        <section id={STOPS[0].id} ref={stopRef(0)} className={`${styles.stop} ${styles.gut}`} data-stop="0" aria-label={STOPS[0].title}>
           <h1 ref={headingRef(0)} className={`${styles.big} ${styles.hero}`} tabIndex={-1}>Lu</h1>
           <p className={styles.intro}>Writing Linux, Android and Rust software on GitHub as {data.login} since {data.since}.</p>
-          <button type="button" className={`${styles.glass} ${styles.bar}`} data-needs-js="" onClick={() => setPaletteOpen(true)}>
-            <span className={styles.query}>Search repos, stops and months…</span>
-            <kbd className={styles.kbd}>{searchKey}</kbd>
-            <span className={`${styles.px} ${styles.hint}`}>or → to walk</span>
+          <button type="button" className={`${styles.glass} ${styles.bar}`} aria-keyshortcuts={shortcut?.aria} data-needs-js="" onClick={() => setPaletteOpen(true)}>
+            <span className={styles.query}>Search projects, sections and months…</span>
+            {shortcut && <>
+              <kbd className={styles.kbd}>{shortcut.text}</kbd>
+              <span className={`${styles.px} ${styles.hint}`}>or → for the next section</span>
+            </>}
           </button>
         </section>
 
-        <section id="ridge" ref={stopRef(1)} className={`${styles.stop} ${styles.gut}`} data-stop="1" aria-label="Ridge">
+        <section id={STOPS[1].id} ref={stopRef(1)} className={`${styles.stop} ${styles.gut}`} data-stop="1" aria-label={STOPS[1].title}>
           <h2 ref={headingRef(1)} className={styles.lede} tabIndex={-1}>
             {headline.lead}<em>{headline.total}</em>{headline.rest}
           </h2>
@@ -384,10 +389,10 @@ export function RidgeHome({ data }: { data: GithubData }) {
           </dl>
         </section>
 
-        <section id="camp" ref={stopRef(2)} className={`${styles.stop} ${styles.gut}`} data-stop="2" aria-label="Camp">
-          <div className={styles.camp}>
+        <section id={STOPS[2].id} ref={stopRef(2)} className={`${styles.stop} ${styles.gut}`} data-stop="2" aria-label={STOPS[2].title}>
+          <div className={styles.projects}>
             <div>
-              <h2 ref={headingRef(2)} className={`${styles.big} ${styles.title}`} tabIndex={-1}>Camp</h2>
+              <h2 ref={headingRef(2)} className={`${styles.big} ${styles.title}`} tabIndex={-1}>{STOPS[2].title}</h2>
               <p className={`${styles.px} ${styles.sub}`}>Repos by most recent push. Open one to read more.</p>
             </div>
             <ul className={`${styles.glass} ${styles.list}`} data-scroll="">
@@ -420,8 +425,8 @@ export function RidgeHome({ data }: { data: GithubData }) {
           </div>
         </section>
 
-        <section id="signal" ref={stopRef(3)} className={`${styles.stop} ${styles.gut}`} data-stop="3" aria-label="Signal">
-          <h2 ref={headingRef(3)} className={`${styles.big} ${styles.title}`} tabIndex={-1}>Signal</h2>
+        <section id={STOPS[3].id} ref={stopRef(3)} className={`${styles.stop} ${styles.gut}`} data-stop="3" aria-label={STOPS[3].title}>
+          <h2 ref={headingRef(3)} className={`${styles.big} ${styles.title}`} tabIndex={-1}>{STOPS[3].title}</h2>
           <p className={`${styles.px} ${styles.sub}`}>Where to find Lu.</p>
           <ul className={styles.links}>
             <li><span className={styles.px}>GitHub</span><a href={githubUrl} rel="me">github.com/{data.login}</a></li>
@@ -440,13 +445,13 @@ export function RidgeHome({ data }: { data: GithubData }) {
         <div />
       </div>
 
-      <nav className={`${styles.way} ${styles.gut}`} aria-label="Stops">
-        {STOPS.map((name, i) => (
-          <Fragment key={name}>
-            {i > 0 && <span className={styles.track} aria-hidden="true" />}
-            <a className={styles.wp} href={stopHash(i as StopIndex)} aria-current={stop === i ? "step" : undefined} onClick={goLink(i as StopIndex)}>
+      <nav className={`${styles.way} ${styles.gut}`} aria-label="Sections">
+        {STOPS.map(({ index, id, title }) => (
+          <Fragment key={id}>
+            {index > 0 && <span className={styles.track} aria-hidden="true" />}
+            <a className={styles.wp} href={stopHash(index)} aria-current={stop === index ? "step" : undefined} onClick={goLink(index)}>
               <i aria-hidden="true" />
-              <span>{name}</span>
+              <span>{title}</span>
             </a>
           </Fragment>
         ))}

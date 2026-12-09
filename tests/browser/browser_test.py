@@ -16,7 +16,11 @@ from urllib.parse import urlparse
 from playwright.sync_api import Page, expect, sync_playwright
 
 
-STOPS = ("Arrival", "Ridge", "Camp", "Signal")
+STOPS = ("Home", "Activity", "Projects", "Contact")
+LEGACY_HASHES = ("#arrival", "#ridge", "#camp", "#signal")
+SEARCH_LABEL = "Search projects, sections and months"
+MAC_USER_AGENT = "Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) Chrome/149.0.0.0 Safari/537.36"
+WINDOWS_USER_AGENT = "Mozilla/5.0 (Windows NT 10.0; Win64; x64) Chrome/149.0.0.0 Safari/537.36"
 EMAIL = "0x6c75@gmail.com"
 CONTACTS = {
     "github.com/luinbytes": "https://github.com/luinbytes",
@@ -51,6 +55,12 @@ def wait_for_preview(server: subprocess.Popen, base_url: str) -> None:
 
 
 class GeneratedArtifactTests(unittest.TestCase):
+    def test_prerender_omits_keyboard_hints(self) -> None:
+        html = Path("out/index.html").read_text()
+        for hint in ("⌘", "Ctrl K", "aria-keyshortcuts", "or → for the next section"):
+            with self.subTest(hint=hint):
+                self.assertNotIn(hint, html)
+
     def test_exported_internal_links_resolve(self) -> None:
         class Links(HTMLParser):
             def __init__(self):
@@ -140,7 +150,7 @@ class ProductionTests(unittest.TestCase):
 
     def assert_stop(self, page: Page, name: str, *, fragment: str | None = None) -> None:
         stop = page.get_by_role("region", name=name, exact=True)
-        waypoint = page.get_by_role("navigation", name="Stops").get_by_role("link", name=name, exact=True)
+        waypoint = page.get_by_role("navigation", name="Sections").get_by_role("link", name=name, exact=True)
         expect(stop.get_by_role("heading")).to_be_visible()
         expect(waypoint).to_have_attribute("aria-current", "step")
         expected_fragment = f"#{name.lower()}" if fragment is None else fragment
@@ -172,9 +182,9 @@ class ProductionTests(unittest.TestCase):
         page = self.new_page(reduced_motion="reduce")
         self.goto_home(page)
         for key, name in (
-            ("ArrowRight", "Ridge"), ("]", "Camp"), ("4", "Signal"),
-            ("[", "Camp"), ("ArrowLeft", "Ridge"), ("1", "Arrival"),
-            ("2", "Ridge"), ("3", "Camp"),
+            ("ArrowRight", "Activity"), ("]", "Projects"), ("4", "Contact"),
+            ("[", "Projects"), ("ArrowLeft", "Activity"), ("1", "Home"),
+            ("2", "Activity"), ("3", "Projects"),
         ):
             with self.subTest(key=key, stop=name):
                 page.keyboard.press(key)
@@ -183,11 +193,11 @@ class ProductionTests(unittest.TestCase):
     def test_waypoints_reach_each_stop_and_restore_history(self) -> None:
         page = self.new_page()
         self.goto_home(page)
-        self.assert_stop(page, "Arrival", fragment="")
+        self.assert_stop(page, "Home", fragment="")
         navigations = []
         page.on("request", lambda request: navigations.append(request.url) if request.is_navigation_request() else None)
-        waypoints = page.get_by_role("navigation", name="Stops")
-        stops = ("Camp", "Ridge", "Signal", "Arrival")
+        waypoints = page.get_by_role("navigation", name="Sections")
+        stops = ("Projects", "Activity", "Contact", "Home")
         for name in stops:
             with self.subTest(waypoint=name):
                 link = waypoints.get_by_role("link", name=name, exact=True)
@@ -198,20 +208,107 @@ class ProductionTests(unittest.TestCase):
             page.go_back()
             self.assert_stop(page, name)
         page.go_back()
-        self.assert_stop(page, "Arrival", fragment="")
+        self.assert_stop(page, "Home", fragment="")
         for name in stops:
             page.go_forward()
             self.assert_stop(page, name)
         self.assertEqual(navigations, [])
 
     def test_each_stop_has_a_direct_hash_link(self) -> None:
-        for name in STOPS:
-            with self.subTest(stop=name):
-                page = self.new_page(reduced_motion="reduce")
-                self.goto_home(page, f"#{name.lower()}")
-                self.assert_stop(page, name)
+        for name, legacy in zip(STOPS, LEGACY_HASHES):
+            for fragment in (f"#{name.lower()}", legacy):
+                with self.subTest(fragment=fragment):
+                    page = self.new_page(reduced_motion="reduce")
+                    self.goto_home(page, fragment)
+                    self.assert_stop(page, name)
 
-    def test_palette_shortcuts_open_a_repo_in_camp(self) -> None:
+    def test_legacy_hashes_are_replaced_in_browser_history(self) -> None:
+        page = self.new_page(reduced_motion="reduce")
+        self.goto_home(page, "#arrival")
+        self.assert_stop(page, "Home")
+        for legacy, name in (("#ridge", "Activity"), ("#Camp", "Projects"), ("#signal", "Contact")):
+            with self.subTest(legacy=legacy):
+                page.evaluate("(hash) => { window.location.hash = hash; }", legacy)
+                self.assert_stop(page, name)
+        for name in ("Projects", "Activity", "Home"):
+            page.go_back()
+            self.assert_stop(page, name)
+        for name in ("Activity", "Projects", "Contact"):
+            page.go_forward()
+            self.assert_stop(page, name)
+
+    def test_keyboard_hints_follow_the_platform(self) -> None:
+        for user_agent, platform, text, aria in (
+            (MAC_USER_AGENT, "macOS", "⌘K", "Meta+K"),
+            (WINDOWS_USER_AGENT, "Windows", "Ctrl K", "Control+K"),
+        ):
+            with self.subTest(platform=platform):
+                page = self.new_page(reduced_motion="reduce")
+                cdp = page.context.new_cdp_session(page)
+                cdp.send("Emulation.setUserAgentOverride", {
+                    "userAgent": user_agent,
+                    "platform": "Win32" if platform == "macOS" else "MacIntel",
+                    "userAgentMetadata": {
+                        "platform": platform, "platformVersion": "", "architecture": "", "model": "", "mobile": False,
+                    },
+                })
+                self.goto_home(page)
+                header = page.get_by_role("button", name="Search", exact=True)
+                horizon = page.get_by_role("button", name=re.compile(SEARCH_LABEL))
+                expect(header).to_have_text(text)
+                expect(horizon.locator("kbd")).to_have_text(text)
+                expect(horizon.get_by_text("or → for the next section")).to_be_visible()
+                for opener in (header, horizon):
+                    expect(opener).to_have_attribute("aria-keyshortcuts", aria)
+
+                palette = page.get_by_role("dialog", name="Go anywhere")
+                for chord in ("Meta+k", "Control+k"):
+                    page.keyboard.press(chord)
+                    expect(palette).to_be_visible()
+                    expect(palette.locator("kbd").filter(has_text=re.compile(f"^{re.escape(text)}$"))).to_be_visible()
+                    sections = palette.get_by_role("group", name="Sections")
+                    for name in STOPS:
+                        expect(sections.get_by_role("option", name=name, exact=True)).to_be_visible()
+                    expect(palette.get_by_text("#home", exact=True)).to_be_visible()
+                    page.keyboard.press(chord)
+                    expect(palette).to_be_hidden()
+
+    def test_keyboard_hints_fall_back_to_apple_user_agent(self) -> None:
+        page = self.new_page(user_agent=MAC_USER_AGENT, reduced_motion="reduce")
+        page.add_init_script("""
+            Object.defineProperties(navigator, {
+                userAgentData: { value: undefined },
+                platform: { value: '' },
+            });
+        """)
+        self.goto_home(page)
+        expect(page.get_by_role("button", name="Search", exact=True)).to_have_text("⌘K")
+
+    def test_touch_search_buttons_work_without_showing_keyboard_hints(self) -> None:
+        # Use a wide touch viewport to exercise the palette footer as well.
+        page = self.new_page(viewport={"width": 900, "height": 800}, is_mobile=True, has_touch=True,
+                             user_agent=MAC_USER_AGENT, reduced_motion="reduce")
+        self.goto_home(page)
+        self.assertTrue(page.evaluate("matchMedia('(hover: none) and (pointer: coarse)').matches"))
+        header = page.get_by_role("button", name="Search", exact=True)
+        horizon = page.get_by_role("button", name=f"{SEARCH_LABEL}…", exact=True)
+        expect(header.locator("svg")).to_be_visible()
+        expect(header).to_have_text("")
+        expect(page.locator("[aria-keyshortcuts], kbd")).to_have_count(0)
+        expect(page.get_by_text("or → for the next section")).to_have_count(0)
+
+        palette = page.get_by_role("dialog", name="Go anywhere")
+        close = palette.get_by_role("button", name="Close search")
+        for opener in (header, horizon):
+            opener.tap()
+            expect(palette).to_be_visible()
+            expect(palette.locator("kbd")).to_have_count(0)
+            expect(palette.get_by_text("Keys", exact=True)).to_have_count(0)
+            expect(palette.get_by_text(re.compile(r"^\d+ results$"))).to_be_visible()
+            close.tap()
+            expect(palette).to_be_hidden()
+
+    def test_palette_shortcuts_open_a_repo_in_projects(self) -> None:
         for shortcut in ("Meta+k", "Control+k"):
             with self.subTest(shortcut=shortcut):
                 page = self.new_page(reduced_motion="reduce")
@@ -219,30 +316,45 @@ class ProductionTests(unittest.TestCase):
                 page.keyboard.press(shortcut)
                 palette = page.get_by_role("dialog", name="Go anywhere")
                 expect(palette).to_be_visible()
-                search = palette.get_by_role("combobox", name="Search repos, stops and months")
+                search = palette.get_by_role("combobox", name=SEARCH_LABEL)
                 expect(search).to_be_focused()
                 search.press_sequentially("vulkan-fudger")
                 expect(palette.get_by_role("option", selected=True)).to_contain_text("vulkan-fudger")
+                expect(palette.get_by_text("Opens in", exact=True)).to_be_visible()
+                expect(palette.get_by_text("Projects", exact=True).last).to_be_visible()
                 search.press("Enter")
                 expect(palette).to_be_hidden()
-                self.assert_stop(page, "Camp")
+                self.assert_stop(page, "Projects")
                 repo = page.get_by_role("button", name=re.compile(r"^vulkan-fudger\b"))
                 expect(repo).to_have_attribute("aria-expanded", "true")
                 link = page.get_by_role("link", name="View on GitHub")
                 expect(link).to_be_visible()
                 expect(link).to_have_attribute("href", "https://github.com/luinbytes/vulkan-fudger")
 
-    def test_signal_shows_contact_links(self) -> None:
+    def test_contact_shows_links(self) -> None:
         page = self.new_page(reduced_motion="reduce")
-        self.goto_home(page, "#signal")
-        self.assert_stop(page, "Signal")
-        signal_stop = page.get_by_role("region", name="Signal")
+        self.goto_home(page, "#contact")
+        self.assert_stop(page, "Contact")
+        contact = page.get_by_role("region", name="Contact")
         for label, href in CONTACTS.items():
             with self.subTest(label=label):
-                link = signal_stop.get_by_role("link", name=label, exact=True)
+                link = contact.get_by_role("link", name=label, exact=True)
                 expect(link).to_be_visible()
                 expect(link).to_have_text(label)
                 expect(link).to_have_attribute("href", href)
+
+    def test_projects_heading_fits_beside_the_repo_list(self) -> None:
+        page = self.new_page(viewport={"width": 1024, "height": 800}, reduced_motion="reduce")
+        self.goto_home(page, "#projects")
+        self.assert_stop(page, "Projects")
+        page.evaluate("document.fonts.ready")
+        heading_right = page.get_by_role("heading", name="Projects", exact=True).evaluate("""heading => {
+            const text = document.createRange();
+            text.selectNodeContents(heading);
+            return text.getBoundingClientRect().right;
+        }""")
+        list_left = page.get_by_role("region", name="Projects").get_by_role("list").bounding_box()["x"]
+        self.assertLess(heading_right, list_left)
 
     def test_360px_has_no_horizontal_scroll(self) -> None:
         page = self.new_page(viewport={"width": 360, "height": 800}, is_mobile=True, has_touch=True, reduced_motion="reduce")
@@ -266,7 +378,7 @@ class ProductionTests(unittest.TestCase):
         expect(drift).to_have_count(0)
         self.assertEqual(page.get_by_role("button", name=re.compile(r"drift", re.I)).count(), 0)
 
-    def test_skip_link_is_first_and_focuses_arrival(self) -> None:
+    def test_skip_link_is_first_and_focuses_home(self) -> None:
         page = self.new_page(reduced_motion="reduce")
         self.goto_home(page)
         page.keyboard.press("Tab")
@@ -280,10 +392,10 @@ class ProductionTests(unittest.TestCase):
         response = page.goto(f"{self.base_url}/")
         self.assertEqual(response.status, 200)
         for name, copy in (
-            ("Arrival", "Writing Linux, Android and Rust software on GitHub"),
-            ("Ridge", "The mountains in front are the last 12 months"),
-            ("Camp", "Repos by most recent push"),
-            ("Signal", EMAIL),
+            ("Home", "Writing Linux, Android and Rust software on GitHub"),
+            ("Activity", "The mountains in front are the last 12 months"),
+            ("Projects", "Repos by most recent push"),
+            ("Contact", EMAIL),
         ):
             with self.subTest(stop=name):
                 stop = page.get_by_role("region", name=name, exact=True)
