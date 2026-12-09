@@ -1,0 +1,423 @@
+import { Fragment, useCallback, useEffect, useMemo, useRef, useState, useSyncExternalStore, type MouseEvent } from "react";
+
+import { CommandPalette } from "@/components/command-palette";
+import { busiestDay, longestStreak, relativeDay, weeklyTotals, type GithubData } from "@/lib/github-data";
+import { createRidgeRenderer, type RidgeRenderer } from "@/lib/ridge";
+import {
+  STOPS,
+  createWheelGesture,
+  number,
+  ridgeHeadline,
+  shortDate,
+  stopFromHash,
+  stopHash,
+  weekLabel,
+  type StopIndex,
+} from "./ridge-copy";
+import styles from "./ridge.module.css";
+
+function mediaStore(query: string, serverValue: boolean) {
+  return [
+    (notify: () => void) => {
+      const media = window.matchMedia(query);
+      media.addEventListener("change", notify);
+      return () => media.removeEventListener("change", notify);
+    },
+    () => window.matchMedia(query).matches,
+    () => serverValue,
+  ] as const;
+}
+const reducedMotionStore = mediaStore("(prefers-reduced-motion: reduce)", false);
+const lightSchemeStore = mediaStore("(prefers-color-scheme: light)", false);
+const noSubscribe = () => () => {};
+const isApple = () => /Mac|iPhone|iPad/.test(navigator.platform || navigator.userAgent);
+
+const clamp01 = (v: number) => (v < 0 ? 0 : v > 1 ? 1 : v);
+const toStop = (i: number) => Math.max(0, Math.min(3, Math.round(i))) as StopIndex;
+
+type Anim = {
+  cam: number;
+  target: StopIndex;
+  t: number;
+  last: number;
+  raf: number;
+  reduce: boolean;
+  paused: boolean;
+  light: boolean;
+  /** Element to focus once the target stop is interactive again. */
+  focusNext: (() => HTMLElement | null | undefined) | null;
+};
+
+export function RidgeHome({ data }: { data: GithubData }) {
+  const weeks = useMemo(() => weeklyTotals(data.calendar.days), [data]);
+  const peakWeek = useMemo(() => weeks.indexOf(Math.max(...weeks)), [weeks]);
+  const headline = ridgeHeadline(data);
+  const busiest = busiestDay(data);
+  const githubUrl = `https://github.com/${data.login}`;
+
+  const reduce = useSyncExternalStore(...reducedMotionStore);
+  const light = useSyncExternalStore(...lightSchemeStore);
+  const apple = useSyncExternalStore(noSubscribe, isApple, () => true);
+  const searchKey = apple ? "⌘K" : "Ctrl K";
+
+  const [stop, setStop] = useState<StopIndex>(0);
+  const [paletteOpen, setPaletteOpen] = useState(false);
+  const [openRepo, setOpenRepo] = useState<string | null>(null);
+  const [paused, setPaused] = useState(false);
+  // Relative push dates depend on today, so the prerender shows absolute dates until mount.
+  const [now, setNow] = useState<Date | null>(null);
+
+  const homeRef = useRef<HTMLDivElement>(null);
+  const canvasRef = useRef<HTMLCanvasElement>(null);
+  const stopRefs = useRef<(HTMLElement | null)[]>([]);
+  const headingRefs = useRef<(HTMLHeadingElement | null)[]>([]);
+  const repoRefs = useRef(new Map<string, HTMLButtonElement>());
+  const markRef = useRef<HTMLAnchorElement>(null);
+  const summitRef = useRef<HTMLDivElement>(null);
+  const tipRef = useRef<HTMLDivElement>(null);
+  const paletteOpenRef = useRef(false);
+  const kickRef = useRef<() => void>(() => {});
+  const anim = useRef<Anim>({ cam: 0, target: 0, t: 0, last: 0, raf: 0, reduce: false, paused: false, light: false, focusNext: null });
+
+  paletteOpenRef.current = paletteOpen;
+
+  const go = useCallback((next: number, push = true) => {
+    const i = toStop(next);
+    const a = anim.current;
+    a.target = i;
+    if (a.reduce) a.cam = i;
+    if (push && window.location.hash !== stopHash(i)) window.history.pushState(null, "", stopHash(i));
+    setStop(i);
+    kickRef.current();
+  }, []);
+
+  const openRepoByName = useCallback((name: string) => {
+    setOpenRepo(name);
+    anim.current.focusNext = () => repoRefs.current.get(name);
+    go(2);
+  }, [go]);
+
+  // Renderer, animation loop and global input.
+  useEffect(() => {
+    const canvas = canvasRef.current;
+    const home = homeRef.current;
+    if (!canvas || !home) return;
+    const a = anim.current;
+    let renderer: RidgeRenderer | null = null;
+    try {
+      renderer = createRidgeRenderer(canvas, { weeks });
+    } catch {
+      renderer = null; // No 2D canvas: the page still works over the plain background.
+    }
+    const stops = stopRefs.current;
+
+    const place = () => {
+      const cam = a.cam;
+      stops.forEach((el, i) => {
+        if (!el) return;
+        const o = Math.max(0, 1 - Math.abs(cam - i) * 1.8);
+        el.style.opacity = String(o);
+        el.style.transform = `translateX(${(i - cam) * 38}vw)`;
+        const live = o > 0.6;
+        if (el.inert === live) {
+          if (!live && el.contains(document.activeElement) && !a.focusNext) a.focusNext = () => headingRefs.current[a.target];
+          el.inert = !live;
+        }
+      });
+      if (a.focusNext && stops[a.target]?.inert === false) {
+        a.focusNext()?.focus();
+        a.focusNext = null;
+      }
+      home.style.setProperty("--wd", `${100 + Math.min(1, cam) * 25}%`);
+      if (markRef.current) markRef.current.style.opacity = String(Math.min(1, cam * 2));
+      const summit = summitRef.current;
+      if (summit && renderer) {
+        const s = renderer.summit(cam);
+        summit.style.opacity = String(clamp01(1 - Math.abs(cam - 1) * 2.5));
+        summit.style.left = `${s.x * window.innerWidth}px`;
+        summit.style.top = `${s.y * window.innerHeight - 72}px`;
+        summit.dataset.flip = String(s.x > 0.8);
+      }
+    };
+    const draw = () => renderer?.draw({ cam: a.cam, t: a.t, scheme: a.light ? "light" : "dark" });
+
+    // Full rate while the camera moves, ~20 fps for the idle drift, stopped when paused, reduced or hidden.
+    const frame = (now: number) => {
+      a.raf = 0;
+      if (document.hidden) return;
+      const moving = Math.abs(a.target - a.cam) > 0.002;
+      const drifting = !a.paused && !a.reduce;
+      if (!moving && drifting && now - a.last < 50) {
+        a.raf = requestAnimationFrame(frame);
+        return;
+      }
+      const dt = Math.min(34, a.last ? now - a.last : 16.7);
+      if (moving) a.cam += (a.target - a.cam) * (1 - Math.pow(0.93, dt / 16.7));
+      else {
+        a.cam = a.target;
+        if (drifting) a.t += 1.2;
+      }
+      place();
+      draw();
+      a.last = now;
+      if (moving || drifting) a.raf = requestAnimationFrame(frame);
+    };
+    const kick = () => {
+      if (!a.raf && !document.hidden) a.raf = requestAnimationFrame(frame);
+    };
+    kickRef.current = kick;
+
+    const resize = () => {
+      renderer?.resize(window.innerWidth, window.innerHeight);
+      place();
+      draw();
+    };
+
+    const fromHash = () => {
+      const i = stopFromHash(window.location.hash);
+      if (i !== null) go(i, false);
+    };
+
+    const onKey = (e: KeyboardEvent) => {
+      if ((e.metaKey || e.ctrlKey) && !e.altKey && e.key.toLowerCase() === "k") {
+        e.preventDefault();
+        setPaletteOpen((open) => !open);
+        return;
+      }
+      if (paletteOpenRef.current || e.defaultPrevented || e.metaKey || e.ctrlKey || e.altKey) return;
+      if ((e.target as Element | null)?.closest?.("input, textarea, select, [contenteditable]")) return;
+      if (e.key === "ArrowRight" || e.key === "]") go(a.target + 1);
+      else if (e.key === "ArrowLeft" || e.key === "[") go(a.target - 1);
+      else if (/^[1-4]$/.test(e.key)) go(Number(e.key) - 1);
+      else if (e.key === "/") {
+        e.preventDefault();
+        setPaletteOpen(true);
+      }
+    };
+
+    const wheel = createWheelGesture();
+    const scrollable = (target: EventTarget | null) => (target as Element | null)?.closest?.("[data-scroll], dialog");
+    const onWheel = (e: WheelEvent) => {
+      if (e.ctrlKey || scrollable(e.target)) return;
+      const step = wheel(Math.abs(e.deltaX) > Math.abs(e.deltaY) ? e.deltaX : e.deltaY, e.timeStamp);
+      if (step) go(a.target + step);
+    };
+
+    let touch: [number, number] | null = null;
+    const onTouchStart = (e: TouchEvent) => {
+      touch = e.touches.length === 1 && !scrollable(e.target) ? [e.touches[0].clientX, e.touches[0].clientY] : null;
+    };
+    const onTouchEnd = (e: TouchEvent) => {
+      if (!touch) return;
+      const dx = e.changedTouches[0].clientX - touch[0];
+      const dy = e.changedTouches[0].clientY - touch[1];
+      const v = Math.abs(dx) > Math.abs(dy) ? dx : dy;
+      if (Math.abs(v) > 50) go(a.target - Math.sign(v));
+      touch = null;
+    };
+
+    // Name the week under the pointer while the Ridge stop is in view.
+    const tip = tipRef.current;
+    const onPointer = (e: PointerEvent) => {
+      if (!tip || !renderer) return;
+      const hide = () => { tip.style.opacity = "0"; };
+      if (e.pointerType === "touch" || Math.abs(a.cam - 1) > 0.15) return hide();
+      if ((e.target as Element | null)?.closest?.("a, button, h2, p, dl, header, nav, dialog")) return hide();
+      const u = renderer.ridgeU(e.clientX / window.innerWidth, a.cam);
+      if (u < 0 || u > 1 || e.clientY < window.innerHeight * 0.45) return hide();
+      const wi = Math.round(u * (weeks.length - 1));
+      tip.children[0].textContent = `Week of ${weekLabel(data.calendar.start, wi)}`;
+      tip.children[1].textContent = `${number.format(weeks[wi])} contribution${weeks[wi] === 1 ? "" : "s"}`;
+      tip.style.left = `${Math.min(window.innerWidth - 190, e.clientX + 14)}px`;
+      tip.style.top = `${e.clientY - 64}px`;
+      tip.style.opacity = "1";
+    };
+
+    const onVisibility = () => {
+      if (document.hidden) {
+        cancelAnimationFrame(a.raf);
+        a.raf = 0;
+      } else {
+        a.last = 0;
+        kick();
+      }
+    };
+
+    resize();
+    fromHash();
+    a.cam = a.target;
+    place();
+    draw();
+    kick();
+    setNow(new Date());
+
+    window.addEventListener("resize", resize);
+    window.addEventListener("hashchange", fromHash);
+    window.addEventListener("popstate", fromHash);
+    window.addEventListener("keydown", onKey);
+    window.addEventListener("wheel", onWheel, { passive: true });
+    window.addEventListener("touchstart", onTouchStart, { passive: true });
+    window.addEventListener("touchend", onTouchEnd, { passive: true });
+    window.addEventListener("pointermove", onPointer, { passive: true });
+    document.addEventListener("visibilitychange", onVisibility);
+    return () => {
+      cancelAnimationFrame(a.raf);
+      a.raf = 0;
+      kickRef.current = () => {};
+      window.removeEventListener("resize", resize);
+      window.removeEventListener("hashchange", fromHash);
+      window.removeEventListener("popstate", fromHash);
+      window.removeEventListener("keydown", onKey);
+      window.removeEventListener("wheel", onWheel);
+      window.removeEventListener("touchstart", onTouchStart);
+      window.removeEventListener("touchend", onTouchEnd);
+      window.removeEventListener("pointermove", onPointer);
+      document.removeEventListener("visibilitychange", onVisibility);
+    };
+  }, [data.calendar.start, go, weeks]);
+
+  // Media and drift settings feed the loop without restarting it.
+  useEffect(() => {
+    const a = anim.current;
+    a.reduce = reduce;
+    a.paused = paused;
+    a.light = light;
+    if (reduce) a.cam = a.target;
+    a.last = 0;
+    kickRef.current();
+  }, [reduce, paused, light]);
+
+  const goLink = (i: StopIndex) => (e: MouseEvent<HTMLAnchorElement>) => {
+    e.preventDefault();
+    go(i);
+  };
+  const stopRef = (i: number) => (el: HTMLElement | null) => { stopRefs.current[i] = el; };
+  const headingRef = (i: number) => (el: HTMLHeadingElement | null) => { headingRefs.current[i] = el; };
+
+  return (
+    <div ref={homeRef} className={styles.home} data-home="">
+      <a
+        className={styles.skip}
+        href="#arrival"
+        onClick={(e) => { e.preventDefault(); headingRefs.current[stop]?.focus(); }}
+      >
+        Skip to content
+      </a>
+      <canvas ref={canvasRef} className={styles.sky} aria-hidden="true" />
+
+      <header className={`${styles.header} ${styles.gut}`}>
+        <a ref={markRef} className={styles.mark} href="#arrival" onClick={goLink(0)} aria-hidden={stop === 0} tabIndex={stop === 0 ? -1 : undefined}>Lu</a>
+        <div className={styles.tools}>
+          <span className={styles.num} data-needs-js="">
+            <span aria-hidden="true">{`0${stop + 1}/04`}</span>
+            <span className={styles.sr}>{`Stop ${stop + 1} of 4: ${STOPS[stop]}`}</span>
+          </span>
+          <button type="button" className={styles.pill} hidden={reduce} data-needs-js="" onClick={() => setPaused((p) => !p)}>
+            {paused ? "Resume drift" : "Pause drift"}
+          </button>
+          <button type="button" className={`${styles.pill} ${styles.num}`} aria-label="Search" aria-keyshortcuts="Meta+K Control+K /" data-needs-js="" onClick={() => setPaletteOpen(true)}>
+            {searchKey}
+          </button>
+        </div>
+      </header>
+
+      <main>
+        <section id="arrival" ref={stopRef(0)} className={`${styles.stop} ${styles.gut}`} data-stop="0" aria-label="Arrival">
+          <h1 ref={headingRef(0)} className={`${styles.big} ${styles.hero}`} tabIndex={-1}>Lu</h1>
+          <p className={styles.intro}>Writing Linux, Android and Rust software on GitHub as {data.login} since {data.since}.</p>
+          <button type="button" className={`${styles.glass} ${styles.bar}`} data-needs-js="" onClick={() => setPaletteOpen(true)}>
+            <span className={styles.query}>Search repos, stops and months…</span>
+            <kbd className={styles.kbd}>{searchKey}</kbd>
+            <span className={`${styles.px} ${styles.hint}`}>or → to walk</span>
+          </button>
+        </section>
+
+        <section id="ridge" ref={stopRef(1)} className={`${styles.stop} ${styles.gut}`} data-stop="1" aria-label="Ridge">
+          <h2 ref={headingRef(1)} className={styles.lede} tabIndex={-1}>
+            {headline.lead}<em>{headline.total}</em>{headline.rest}
+          </h2>
+          <p className={`${styles.px} ${styles.sub}`}>
+            The mountains in front are the last 12 months, one peak per week: {number.format(data.totals.contributions)} contributions in all. Point at any peak for its week.
+          </p>
+          <dl className={styles.stats}>
+            <div><dt>Pull requests</dt><dd>{number.format(data.totals.pullRequests)}</dd></div>
+            <div><dt>Commits</dt><dd>{number.format(data.totals.commits)}</dd></div>
+            <div><dt>Issues</dt><dd>{number.format(data.totals.issues)}</dd></div>
+            <div><dt>Repos touched</dt><dd>{number.format(data.totals.reposTouched)}</dd></div>
+            <div><dt>Longest streak</dt><dd>{number.format(longestStreak(data.calendar.days))} days</dd></div>
+            <div><dt>Busiest day</dt><dd>{number.format(busiest.count)}, {shortDate(busiest.date)}</dd></div>
+          </dl>
+        </section>
+
+        <section id="camp" ref={stopRef(2)} className={`${styles.stop} ${styles.gut}`} data-stop="2" aria-label="Camp">
+          <div className={styles.camp}>
+            <div>
+              <h2 ref={headingRef(2)} className={`${styles.big} ${styles.title}`} tabIndex={-1}>Camp</h2>
+              <p className={`${styles.px} ${styles.sub}`}>Repos by most recent push. Open one to read more.</p>
+            </div>
+            <ul className={`${styles.glass} ${styles.list}`} data-scroll="">
+              {data.repos.map((repo) => {
+                const open = openRepo === repo.name;
+                const panel = `repo-${repo.name}`;
+                return (
+                  <li key={repo.name} className={styles.repo} data-open={open}>
+                    <button
+                      type="button"
+                      ref={(el) => { if (el) repoRefs.current.set(repo.name, el); else repoRefs.current.delete(repo.name); }}
+                      aria-expanded={open}
+                      aria-controls={panel}
+                      onClick={() => setOpenRepo(open ? null : repo.name)}
+                    >
+                      <b translate="no">{repo.name}</b>
+                      <span className={styles.px}>{repo.language ?? ""}</span>
+                      {repo.description && <span className={styles.desc}>{repo.description}</span>}
+                    </button>
+                    <div id={panel} className={styles.more} hidden={!open} data-repo-panel="">
+                      <span className={styles.px}>
+                        Pushed <time dateTime={repo.pushedAt}>{now ? relativeDay(repo.pushedAt, now) : shortDate(repo.pushedAt, true)}</time>
+                      </span>
+                      <a className={styles.px} href={repo.url}>View on GitHub</a>
+                    </div>
+                  </li>
+                );
+              })}
+            </ul>
+          </div>
+        </section>
+
+        <section id="signal" ref={stopRef(3)} className={`${styles.stop} ${styles.gut}`} data-stop="3" aria-label="Signal">
+          <h2 ref={headingRef(3)} className={`${styles.big} ${styles.title}`} tabIndex={-1}>Signal</h2>
+          <p className={`${styles.px} ${styles.sub}`}>Where to find Lu.</p>
+          <ul className={styles.links}>
+            <li><span className={styles.px}>GitHub</span><a href={githubUrl} rel="me">github.com/{data.login}</a></li>
+            <li><span className={styles.px}>Email</span><a href="mailto:0x6c75@gmail.com">0x6c75@gmail.com</a></li>
+            <li><span className={styles.px}>X</span><a href="https://x.com/x6c75" rel="me">x.com/x6c75</a></li>
+          </ul>
+        </section>
+      </main>
+
+      <div ref={summitRef} className={styles.summit} aria-hidden="true" data-needs-js="">
+        <b>{number.format(weeks[peakWeek] ?? 0)}</b>
+        <span>week of {weekLabel(data.calendar.start, peakWeek)}</span>
+      </div>
+      <div ref={tipRef} className={`${styles.glass} ${styles.tip}`} aria-hidden="true" data-needs-js="">
+        <div />
+        <div />
+      </div>
+
+      <nav className={`${styles.way} ${styles.gut}`} aria-label="Stops">
+        {STOPS.map((name, i) => (
+          <Fragment key={name}>
+            {i > 0 && <span className={styles.track} aria-hidden="true" />}
+            <a className={styles.wp} href={stopHash(i as StopIndex)} aria-current={stop === i ? "step" : undefined} onClick={goLink(i as StopIndex)}>
+              <i aria-hidden="true" />
+              <span>{name}</span>
+            </a>
+          </Fragment>
+        ))}
+      </nav>
+
+      <CommandPalette open={paletteOpen} onOpenChange={setPaletteOpen} data={data} onGoStop={go} onOpenRepo={openRepoByName} />
+    </div>
+  );
+}

@@ -1,0 +1,67 @@
+import { monthTotals, type GithubData } from "../../lib/github-data.ts";
+
+export const STOPS = ["Arrival", "Ridge", "Camp", "Signal"] as const;
+export type StopIndex = 0 | 1 | 2 | 3;
+
+export const number = new Intl.NumberFormat("en-GB");
+
+export const stopHash = (index: StopIndex) => `#${STOPS[index].toLowerCase()}`;
+
+/** Stop for a location hash: "" is Arrival, an unknown hash (such as a skip-link target) is null. */
+export function stopFromHash(hash: string): StopIndex | null {
+  if (hash === "" || hash === "#") return 0;
+  const index = STOPS.findIndex((name) => `#${name.toLowerCase()}` === hash.toLowerCase());
+  return index < 0 ? null : (index as StopIndex);
+}
+
+const plural = (n: number, word: string) => `${number.format(n)} ${word}${n === 1 ? "" : "s"}`;
+
+/** The Ridge headline: a finding about the current month, claimed as the steepest only when its daily rate beats every other month. */
+export function ridgeHeadline(data: GithubData): { lead: string; total: string; rest: string } {
+  const months = monthTotals(data);
+  const current = months.at(-1);
+  if (!current) return { lead: "No contributions yet", total: "", rest: "." };
+  const rate = (m: { total: number; days: number[] }) => m.total / Math.max(1, m.days.length);
+  const steepest = months.slice(0, -1).every((m) => rate(m) < rate(current));
+  const [year, month] = current.key.split("-").map(Number);
+  const label = new Date(year, month - 1, 1).toLocaleDateString("en-GB", { month: "long" });
+  return {
+    lead: steepest ? `${label} is the steepest climb yet: ` : `${label} so far: `,
+    total: number.format(current.total),
+    rest: ` contribution${current.total === 1 ? "" : "s"} in ${plural(current.days.length, "day")}.`,
+  };
+}
+
+/** "8 Dec" for the week that starts `week` weeks after the calendar start. */
+export function weekLabel(start: string, week: number): string {
+  const [year, month, day] = start.split("-").map(Number);
+  return new Date(year, month - 1, day + week * 7).toLocaleDateString("en-GB", { day: "numeric", month: "short" });
+}
+
+/** "8 Dec 2026" for an ISO calendar date, with no time zone maths. */
+export function shortDate(isoDate: string, withYear = false): string {
+  const [year, month, day] = isoDate.split("-").map(Number);
+  return new Date(year, month - 1, day).toLocaleDateString("en-GB", { day: "numeric", month: "short", ...(withYear && { year: "numeric" }) });
+}
+
+/**
+ * One stop per wheel gesture. A gesture ends after `gap` ms without wheel events,
+ * so trackpad momentum after the step never adds a second one.
+ */
+export function createWheelGesture({ threshold = 60, gap = 220 } = {}) {
+  let sum = 0;
+  let last = -Infinity;
+  let armed = true;
+  return (delta: number, now: number): -1 | 0 | 1 => {
+    if (now - last > gap) {
+      sum = 0;
+      armed = true;
+    }
+    last = now;
+    if (!armed) return 0;
+    sum += delta;
+    if (Math.abs(sum) < threshold) return 0;
+    armed = false;
+    return sum > 0 ? 1 : -1;
+  };
+}
