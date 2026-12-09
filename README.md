@@ -1,28 +1,23 @@
 # luinbytes.dev
 
-Lu's interactive personal portfolio, built around the living pixel pond version of Signal Desk.
+Lu's personal site. The Ridge homepage uses a dithered mountain range to show
+GitHub activity and links to recent repositories and contact details.
 
-The homepage focuses on Lu's selected public projects and an interactive procedural pond rather than a catalogue of product pages.
-
-The site has two public routes: `/`, the interactive portfolio, and `/privacy`, a short personal-use privacy policy. Retired concept and product URLs resolve to the pond-themed 404.
-
-The portfolio features [Spectra](https://github.com/luinbytes/spectra), [Rakazo](https://github.com/luinbytes/rakazo-android), [Linux Sonar](https://github.com/luinbytes/linux-sonar), [HomeBot](https://github.com/luinbytes/HomeBot), and [ConnectorMap](https://connectormap.luinbytes.dev).
-
-The interface follows the system light/dark preference. The pond, fish,
-and feeding controls retain their existing behavior in both modes. The static
-illustrated portrait sits beside the personal introduction with an image loading fallback.
-Navigation is available at every screen size, including without JavaScript.
+Use the waypoints, arrow keys, or command palette to move between stops.
+The homepage follows the system colour and reduced-motion preferences. All
+four stops are readable without JavaScript. The site also includes the privacy
+policy at `/privacy` and a custom 404 page.
 
 ## Stack
 
 - Vite 8 with React prerendering for GitHub Pages
 - React 19 and TypeScript
-- ui-stack shadcn/Radix components, scoped pondside homepage styles, CSS Modules, and Tailwind CSS v4
-- Framer Motion for interface motion
-- Three.js and Yuka for the procedural pond ecosystem
+- CSS Modules and a Canvas 2D renderer for the Ridge landscape
 - Lucide React for interface icons
 
 ## Development
+
+Use Node 22.
 
 ```bash
 npm ci
@@ -31,33 +26,42 @@ npm run dev
 
 Open [http://localhost:5173](http://localhost:5173).
 
-Run the production checks:
+Set up Playwright and Chromium in the repo-local Python environment.
 
 ```bash
+python3 -m venv .venv
+.venv/bin/python -m pip install -r requirements-test.txt
+.venv/bin/python -m playwright install chromium
+```
+
+Run the required checks.
+
+```bash
+npm audit --audit-level=high
 npm run lint
-npm run build
-npm run test:pond
+npm run test:unit
+PATH="$PWD/.venv/bin:$PATH" npm run test:e2e
 ```
 
-The browser suite uses Python Playwright. Install its dependency and Chromium once, then run:
+The browser suite builds the production export and starts its own preview
+server. Set `E2E_PORT` to use a specific port.
 
-```bash
-python3 -m pip install -r requirements-test.txt
-python3 -m playwright install chromium
-npm run test:e2e
-```
+`npm run preview` serves the built `out` directory at http://127.0.0.1:3004 with
+real 404 responses.
 
-`npm run test:e2e:setup` runs both setup commands. Set `E2E_PORT` to use a specific isolated test-server port; otherwise the harness allocates one.
+## GitHub data
 
-`npm run preview` serves the built `out` directory at http://127.0.0.1:3004 with real 404 responses. The browser suite uses this production export.
+The site builds from the committed snapshot at `data/github.json`. To refresh it,
+sign in with `gh` and run `npm run data:github`. The snapshot includes the
+contribution calendar and the 14 most recently pushed public repositories.
 
 ## Deployment
 
 Pushes to `master` and manual runs deploy the static export through GitHub Pages.
 Before the artifact build, deployment calls `.github/workflows/checks.yml`, the
-same verification used by pull requests: dependency audit, lint, pond tests, and
-the production browser suite, which includes a production build. A failed or
-cancelled verification prevents the artifact build and deployment.
+same dependency audit, lint, unit tests, and production browser suite used by
+pull requests. A failed or cancelled verification prevents the artifact build
+and deployment.
 
 Verification and artifact build both check out the event's immutable
 `github.sha`, including when a branch advances during a run. The local reusable
@@ -72,26 +76,20 @@ availability, billing, and the Pages environment can still prevent deployment.
 ## Social preview
 
 Open Graph and Twitter large-image cards use the checked-in 1200 x 630 PNG
-`public/share-cards/luinbytes-dev-pond.png` for the homepage. The versioned filename
-avoids reusing the old pink card's cached image URL. The old PNG remains available
-for existing links, but no current metadata references it.
+`public/share-cards/luinbytes-dev-ridge.png`.
 
-The editable layout is `scripts/share-card.html` for the homepage. It uses local assets/fonts and renders
-offline. To regenerate after an intentional design edit, use the browser-test
-setup above, then:
+Edit the layout in `scripts/share-card.html`. After setting up Playwright,
+regenerate the PNG and run the browser suite.
 
 ```bash
-npm run build
-python3 scripts/generate-share-card.py
-python3 -m unittest discover -s tests/browser -p '*_test.py' -k ShareCardStaticExportTests -v
+.venv/bin/python scripts/generate-share-card.py
+PATH="$PWD/.venv/bin:$PATH" npm run test:e2e
 ```
 
-The generator embeds the original card fonts from installed Fontsource packages, renders offline, and checks loaded
-fonts plus a 32px text-safe inset. Review the PNG at full size and at typical
-embed size before updating the expected SHA-256 values in
-`ShareCardStaticExportTests` to the generator's printed value. The browser suite builds once and checks the metadata, asset dimensions/hash and absence of old
-image references in exported HTML. Normal Pages builds need no Python, browser,
-image service or runtime route: Vite copies the checked-in PNGs into the static export.
+The generator renders offline with local fonts and checks a 32px text-safe
+inset. Review the PNG at full size and at typical embed size. The browser suite
+checks the exported metadata and image dimensions. Vite copies the checked-in
+PNG into the static export.
 
 ## Credits
 
@@ -104,10 +102,9 @@ Home, privacy, and the 404 page have separate HTML and client entries. Vite gene
 their stylesheet and preload links. Run `node scripts/measure-page-assets.mjs`
 after a build to inspect each page's initial uncompressed JavaScript and CSS.
 
-Each production page contains a meta Content Security Policy that allows scripts
-and connections from this site, plus the approved inline script hash. Other inline
-JavaScript, embedded frames, plugins, and form submissions are blocked. Inline
-styles remain allowed for React and animation styles. Blob images remain allowed for local pond textures.
+Each production page contains a meta Content Security Policy. The policy limits
+scripts and connections to the same origin. It allows inline styles, and
+blocks inline JavaScript, embedded frames, plugins, and form submissions.
 
 The local preview sends the full CSP from `scripts/security-policy.mjs` plus
 `frame-ancestors 'none'`, `X-Frame-Options: DENY`,

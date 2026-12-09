@@ -1,4 +1,8 @@
 import assert from "node:assert/strict";
+import { execFileSync } from "node:child_process";
+import { copyFileSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { delimiter, join } from "node:path";
 import test from "node:test";
 import {
   busiestDay,
@@ -73,13 +77,72 @@ test("relativeDay uses local calendar days across a year boundary", () => {
 });
 
 test("relativeDay handles daylight saving transitions", () => {
-  assert.equal(relativeDay("2024-03-09", new Date(2024, 2, 10, 0, 1)), "yesterday");
-  assert.equal(relativeDay("2024-03-10", new Date(2024, 2, 11, 0, 1)), "yesterday");
-  assert.equal(relativeDay("2024-11-03", new Date(2024, 10, 4, 0, 1)), "yesterday");
+  assert.equal(relativeDay(new Date(2024, 2, 9, 23, 59).toISOString(), new Date(2024, 2, 10, 0, 1)), "yesterday");
+  assert.equal(relativeDay(new Date(2024, 2, 10, 0, 1).toISOString(), new Date(2024, 2, 11, 0, 1)), "yesterday");
+  assert.equal(relativeDay(new Date(2024, 10, 3, 0, 1).toISOString(), new Date(2024, 10, 4, 0, 1)), "yesterday");
+});
+
+test("relativeDay puts the same push on each visitor's local calendar", (t) => {
+  const originalZone = process.env.TZ;
+  t.after(() => {
+    if (originalZone === undefined) delete process.env.TZ;
+    else process.env.TZ = originalZone;
+  });
+
+  const pushedAt = "2026-12-09T00:30:00Z";
+  const now = new Date("2026-12-09T08:30:00Z");
+  const later = new Date("2027-01-10T12:00:00Z");
+  process.env.TZ = "America/Los_Angeles";
+  assert.equal(relativeDay(pushedAt, now), "yesterday");
+  assert.equal(relativeDay(pushedAt, later), "8 Dec");
+  process.env.TZ = "Pacific/Auckland";
+  assert.equal(relativeDay(pushedAt, now), "today");
+  assert.equal(relativeDay(pushedAt, later), "9 Dec");
+});
+
+test("the snapshot fetcher retains the 14 most recent pushes, including a repo without a description", (t) => {
+  const directory = mkdtempSync(join(tmpdir(), "github-snapshot-"));
+  t.after(() => rmSync(directory, { force: true, recursive: true }));
+  const scripts = join(directory, "scripts");
+  mkdirSync(scripts);
+  const script = join(scripts, "fetch-github-data.mjs");
+  copyFileSync(new URL("../scripts/fetch-github-data.mjs", import.meta.url), script);
+  writeFileSync(join(directory, "gh"), '#!/bin/sh\nprintf "%s" "$GITHUB_FIXTURE"\n', { mode: 0o755 });
+
+  const nodes = Array.from({ length: 15 }, (_, index) => ({
+    name: `repo-${index}`,
+    description: index === 0 ? null : `Description ${index}`,
+    pushedAt: `2026-12-${20 - index}T00:30:00Z`,
+    primaryLanguage: null,
+    url: `https://github.com/luinbytes/repo-${index}`,
+  }));
+  const user = {
+    login: "luinbytes",
+    createdAt: "2018-01-01T00:00:00Z",
+    repositories: { totalCount: nodes.length, pageInfo: { hasNextPage: false }, nodes },
+    contributionsCollection: {
+      contributionCalendar: {
+        totalContributions: 0,
+        weeks: [{ contributionDays: [{ date: "2026-12-20", contributionCount: 0 }] }],
+      },
+    },
+  };
+  execFileSync(process.execPath, [script], { env: {
+    ...process.env,
+    PATH: directory + delimiter + process.env.PATH,
+    GITHUB_FIXTURE: JSON.stringify({ data: { user } }),
+  } });
+
+  const { repos } = JSON.parse(readFileSync(join(directory, "data", "github.json"), "utf8"));
+  assert.deepEqual(repos, nodes.slice(0, 14).map(({ primaryLanguage, ...repo }) => ({
+    ...repo,
+    language: primaryLanguage,
+  })));
 });
 
 test("the committed GitHub snapshot matches the shared schema", () => {
   const date = /^\d{4}-\d{2}-\d{2}$/;
+  const timestamp = /^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}(?:\.\d+)?Z$/;
   assert.deepEqual(Object.keys(githubData).sort(), ["calendar", "generatedAt", "login", "repos", "since", "totals"]);
   assert.equal(githubData.login, "luinbytes");
   assert.equal(new Date(githubData.generatedAt).toISOString(), githubData.generatedAt);
@@ -97,9 +160,12 @@ test("the committed GitHub snapshot matches the shared schema", () => {
   for (const repo of githubData.repos) {
     assert.deepEqual(Object.keys(repo).sort(), ["description", "language", "name", "pushedAt", "url"]);
     assert.equal(typeof repo.name, "string");
-    assert.equal(typeof repo.description, "string");
+    assert.ok(repo.description === null || typeof repo.description === "string");
     assert.ok(repo.language === null || typeof repo.language === "string");
-    assert.match(repo.pushedAt, date);
+    assert.match(repo.pushedAt, timestamp);
     assert.equal(repo.url, `https://github.com/${githubData.login}/${repo.name}`);
   }
+  const pushes = githubData.repos.map((repo) => Date.parse(repo.pushedAt));
+  assert.ok(pushes.every(Number.isFinite));
+  assert.deepEqual(pushes, [...pushes].sort((a, b) => b - a));
 });

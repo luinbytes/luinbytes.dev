@@ -1,5 +1,5 @@
 {
-  "generatedAt": "2026-12-09T16:21:04.255Z",
+  "generatedAt": "2026-12-09T17:40:10.660Z",
   "login": "luinbytes",
   "since": 2018,
   "calendar": {
@@ -385,102 +385,102 @@
   },
   "repos": [
     {
+      "name": "l3code",
+      "description": null,
+      "language": "TypeScript",
+      "pushedAt": "2026-12-09T16:04:07Z",
+      "url": "https://github.com/luinbytes/l3code"
+    },
+    {
       "name": "spectra-linux",
       "description": "Spectra for Linux: Linux packaging and builds for Spectra, forked from Helium for Linux.",
       "language": "Shell",
-      "pushedAt": "2026-12-09",
+      "pushedAt": "2026-12-09T08:59:20Z",
       "url": "https://github.com/luinbytes/spectra-linux"
     },
     {
       "name": "spectra",
       "description": "Spectra: a Linux first, AI native browser forked from Helium. Private, fast, and honest, with deep AI built in, not bolted on.",
       "language": "C++",
-      "pushedAt": "2026-12-08",
+      "pushedAt": "2026-12-08T17:53:34Z",
       "url": "https://github.com/luinbytes/spectra"
     },
     {
       "name": "omarchy-panorama",
       "description": "Every workspace in one wide view, for the Omarchy shell",
       "language": "QML",
-      "pushedAt": "2026-12-08",
+      "pushedAt": "2026-12-08T17:37:17Z",
       "url": "https://github.com/luinbytes/omarchy-panorama"
     },
     {
       "name": "omarchy-dynamic-island",
       "description": "First-party Dynamic Island activity surface for Omarchy Quattro",
       "language": "JavaScript",
-      "pushedAt": "2026-12-08",
+      "pushedAt": "2026-12-08T15:27:17Z",
       "url": "https://github.com/luinbytes/omarchy-dynamic-island"
     },
     {
       "name": "vulkan-fudger",
       "description": "Tiered Fossilize replay planner: compile the Vulkan pipelines you use first",
       "language": "Rust",
-      "pushedAt": "2026-12-08",
+      "pushedAt": "2026-12-08T15:12:36Z",
       "url": "https://github.com/luinbytes/vulkan-fudger"
     },
     {
       "name": "rakazo-android",
       "description": "Community native Android client for Rakazo",
       "language": "Kotlin",
-      "pushedAt": "2026-12-08",
+      "pushedAt": "2026-12-08T15:11:56Z",
       "url": "https://github.com/luinbytes/rakazo-android"
     },
     {
       "name": "omarchy-keysounds",
       "description": "Omarchy shell plugin: keyswitch and osu! hitsounds on every key pulse, without tracking keys",
       "language": "QML",
-      "pushedAt": "2026-12-08",
+      "pushedAt": "2026-12-08T15:11:43Z",
       "url": "https://github.com/luinbytes/omarchy-keysounds"
     },
     {
       "name": "omarchy-codex-usage",
       "description": "Codex usage and weekly pace for the Omarchy Quattro bar",
       "language": "Python",
-      "pushedAt": "2026-12-08",
+      "pushedAt": "2026-12-08T15:11:35Z",
       "url": "https://github.com/luinbytes/omarchy-codex-usage"
+    },
+    {
+      "name": "luinbytes.github.io",
+      "description": null,
+      "language": "Python",
+      "pushedAt": "2026-12-08T15:11:21Z",
+      "url": "https://github.com/luinbytes/luinbytes.github.io"
+    },
+    {
+      "name": "luinbytes.dev",
+      "description": null,
+      "language": "TypeScript",
+      "pushedAt": "2026-12-08T15:11:14Z",
+      "url": "https://github.com/luinbytes/luinbytes.dev"
     },
     {
       "name": "linux-sonar",
       "description": "Linux equivalent of SteelSeries Sonar — per-app audio routing, ChatMix, and mic effects for PipeWire + WirePlumber, with a GTK4 GUI.",
       "language": "Rust",
-      "pushedAt": "2026-12-08",
+      "pushedAt": "2026-12-08T15:11:08Z",
       "url": "https://github.com/luinbytes/linux-sonar"
     },
     {
       "name": "grok-waybar-usage",
       "description": "Waybar Grok usage label",
       "language": "Python",
-      "pushedAt": "2026-12-08",
+      "pushedAt": "2026-12-08T15:10:56Z",
       "url": "https://github.com/luinbytes/grok-waybar-usage"
     },
     {
       "name": "file-deduplicator",
       "description": "Fast parallel CLI tool to find and remove duplicate files using SHA256 hashing",
       "language": "Go",
-      "pushedAt": "2026-12-08",
+      "pushedAt": "2026-12-08T15:10:43Z",
       "url": "https://github.com/luinbytes/file-deduplicator"
-    },
-    {
-      "name": "dagger-fall",
-      "description": "Bhop and air control trainer for Devil Daggers on Linux",
-      "language": "C",
-      "pushedAt": "2026-12-08",
-      "url": "https://github.com/luinbytes/dagger-fall"
-    },
-    {
-      "name": "SuperHackerGolf",
-      "description": "Client-side cheat mod for Super Battle Golf. Made by @luinbytes.",
-      "language": "C#",
-      "pushedAt": "2026-12-08",
-      "url": "https://github.com/luinbytes/SuperHackerGolf"
-    },
-    {
-      "name": "ForzaLife",
-      "description": "Safe add-on for Forza Horizon 6 adding fuel usage, periodic oil maintenance, boost gauge and more.",
-      "language": "Rust",
-      "pushedAt": "2026-12-08",
-      "url": "https://github.com/luinbytes/ForzaLife"
     }
   ]
 }

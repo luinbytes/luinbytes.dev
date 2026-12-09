@@ -73,12 +73,12 @@ async function generateSnapshot() {
   let page = user.repositories;
   for (;;) {
     for (const repo of page.nodes) {
-      if (repo?.description == null || repo.pushedAt == null) continue;
+      if (repo?.pushedAt == null) continue;
       repos.push({
         name: repo.name,
-        description: repo.description,
+        description: repo.description ?? null,
         language: repo.primaryLanguage?.name ?? null,
-        pushedAt: repo.pushedAt.slice(0, 10),
+        pushedAt: repo.pushedAt,
         url: repo.url,
       });
       if (repos.length === repoCount) break;
