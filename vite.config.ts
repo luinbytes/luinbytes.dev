@@ -30,11 +30,25 @@ function prerenderDevelopment(): Plugin {
   };
 }
 
+function exportPlainPageStyles(): Plugin {
+  return {
+    name: "site-plain-page-styles",
+    apply: "build",
+    enforce: "post",
+    transform(_code, id) {
+      if (/\/plain-page\.module\.css\?static=(privacy|404)$/.test(id)) {
+        // Keep the scoped CSS. Route-specific IDs keep Vite from emitting a shared JS wrapper.
+        return { code: "", moduleSideEffects: "no-treeshake" };
+      }
+    },
+  };
+}
+
 export default defineConfig(({ isSsrBuild }) => ({
   appType: "mpa",
   base: "/",
   define: { "import.meta.env.BUILD_YEAR": JSON.stringify(new Date().getFullYear()) },
-  plugins: [react(), prerenderDevelopment()],
+  plugins: [react(), prerenderDevelopment(), exportPlainPageStyles()],
   resolve: { alias: { "@": fileURLToPath(new URL("./", import.meta.url)) } },
   build: {
     outDir: isSsrBuild ? ".prerender" : "out",
@@ -42,6 +56,13 @@ export default defineConfig(({ isSsrBuild }) => ({
     copyPublicDir: !isSsrBuild,
     rolldownOptions: isSsrBuild
       ? { output: { entryFileNames: "entry-server.js" } }
-      : { input: ["index.html", "privacy.html", "404.html"] },
+      : {
+        input: ["index.html", "privacy.html", "404.html"],
+        output: {
+          codeSplitting: {
+            groups: [{ name: "react", test: /node_modules\/(react|react-dom|scheduler)\// }],
+          },
+        },
+      },
   },
 }));
