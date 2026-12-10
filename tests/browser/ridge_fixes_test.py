@@ -80,6 +80,30 @@ SAMPLE_SUMMIT = """(rest) => {
     tick();
   });
 }"""
+# The drift clock lives only in the page's animation state (a React ref), so read it through the home element's fiber.
+# Records it and the camera now and on every frame after, until stop `rest` comes to rest and 10 more frames pass.
+SAMPLE_DRIFT = """(rest) => {
+  const home = document.querySelector('[data-home]');
+  const key = Object.keys(home).find((k) => k.startsWith('__reactFiber$'));
+  let anim = null;
+  for (let f = home[key]; f && !anim; f = f.return) {
+    for (let h = f.memoizedState; h && typeof h === 'object' && 'next' in h; h = h.next) {
+      const c = h.memoizedState?.current;
+      if (c && typeof c === 'object' && 'cam' in c && 't' in c && 'target' in c) { anim = c; break; }
+    }
+  }
+  if (!anim) throw new Error('no animation state found');
+  const samples = [];
+  let after = 0;
+  window.__drift = new Promise((resolve) => {
+    const tick = (now) => {
+      samples.push({ now, t: anim.t, cam: anim.cam, target: anim.target });
+      if (document.querySelector(`main section[data-stop="${rest}"]`).style.opacity === '1') after++;
+      if (after > 10 || samples.length >= 300) resolve(samples); else requestAnimationFrame(tick);
+    };
+    tick(performance.now());
+  });
+}"""
 NEXT_FRAME = "() => new Promise((resolve) => requestAnimationFrame(() => requestAnimationFrame(resolve)))"
 # A y on the range (the topmost element, so a pointer there names a week) in screen column `x`, if any.
 GRAPH_Y = """(x) => {
@@ -406,8 +430,10 @@ class RidgeFixesTests(unittest.TestCase):
             dx = [b - a for a, b in zip(xs, xs[1:])]
             for i in range(1, len(dx)):
                 self.assertLessEqual(abs(dx[i]), abs(dx[i - 1]) * 1.5 + 1, f"{name}: label jumped {dx[i]:.2f}px after {dx[i - 1]:.2f}px")
+            # The biggest week sits near the year's end, where 17% of the crest is the drifting range: one 50 ms drift step
+            # moves it (and the label) under 2.3px. Reading the crest a column off sawed it 5-10px a frame.
             dy = [abs(b["y"] - a["y"]) for a, b in zip(shown, shown[1:])]
-            self.assertLess(max(dy, default=0), 1, f"{name}: label bobbed {max(dy):.2f}px in a frame")
+            self.assertLess(max(dy, default=0), 3, f"{name}: label bobbed {max(dy):.2f}px in a frame")
         # Arriving eases into place instead of snapping the last few pixels.
         arrive = [f["x"] for f in runs["back in from Projects"] if f["opacity"] > 0]
         self.assertLess(abs(arrive[-1] - arrive[-2]), 0.5, "label snapped into place")
@@ -420,6 +446,31 @@ class RidgeFixesTests(unittest.TestCase):
         shown = [f for f in page.evaluate("window.__summit") if f["opacity"] > 0]
         self.assertTrue(shown, "label never showed")
         self.assertEqual({(f["x"], f["y"], f["opacity"]) for f in shown}, {(at_rest["x"], shown[0]["y"], 1)}, "label moved under reduced motion")
+
+    def test_drift_runs_through_arrivals(self) -> None:
+        page = self.new_page(viewport={"width": 1440, "height": 900}, color_scheme="dark", reduced_motion="no-preference")
+        self.goto_home(page)
+        self.settle(page, 0)
+        for key, rest in (("3", 2), ("4", 3), ("1", 0)):
+            page.evaluate(SAMPLE_DRIFT, rest)
+            page.keyboard.press(key)
+            frames = page.evaluate("window.__drift")
+            moving = [f for f in frames if f["cam"] != f["target"]]
+            self.assertGreater(len(moving), 20, f"stop {rest}: no pan")
+            # The drift steps every 50 ms, through the pan and on into the rest, never waiting for the camera.
+            steps = [b for a, b in zip(frames, frames[1:]) if b["t"] != a["t"]]
+            self.assertEqual({round(b["t"] - a["t"], 6) for a, b in zip(frames, frames[1:]) if b["t"] != a["t"]}, {1.2}, "drift jumped")
+            times = [moving[0]["now"]] + [s["now"] for s in steps] + [frames[-1]["now"]]
+            longest = max(b - a for a, b in zip(times, times[1:]))
+            self.assertLess(longest, 100, f"stop {rest}: drift held still for {longest:.0f} ms")
+            self.assertGreaterEqual(moving[-1]["t"] - moving[0]["t"], 1.2 * (len(moving) // 6), f"stop {rest}: drift stalled during the pan")
+
+        # Reduced motion keeps the range still.
+        page = self.new_page(viewport={"width": 1440, "height": 900}, color_scheme="dark", reduced_motion="reduce")
+        self.goto_home(page)
+        page.evaluate(SAMPLE_DRIFT, 2)
+        page.keyboard.press("3")
+        self.assertEqual(len({f["t"] for f in page.evaluate("window.__drift")}), 1, "drift ran under reduced motion")
 
     def test_reduced_motion_jumps_the_marker_and_readout(self) -> None:
         page = self.new_page(viewport={"width": 1440, "height": 900}, color_scheme="dark", reduced_motion="reduce")

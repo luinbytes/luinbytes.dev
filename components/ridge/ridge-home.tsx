@@ -289,12 +289,11 @@ export function RidgeHome({ data }: { data: GithubData }) {
       }
       const dt = Math.min(34, a.last ? now - a.last : 16.7);
       if (moving) a.cam += (a.target - a.cam) * (1 - Math.pow(0.93, dt / 16.7));
-      else {
-        a.cam = a.target;
-        if (drifting && now - a.tick >= 50) {
-          a.t += 1.2;
-          a.tick = now;
-        }
+      else a.cam = a.target;
+      // The drift keeps its 50 ms step through pans too, so a stop's range is already drifting as it arrives.
+      if (drifting && now - a.tick >= 50) {
+        a.t += 1.2;
+        a.tick = now;
       }
       stepHover(dt);
       draw();
