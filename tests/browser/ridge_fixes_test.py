@@ -552,7 +552,7 @@ class RidgeFixesTests(unittest.TestCase):
         expect(slider).to_have_attribute("aria-valuenow", str(len(WEEKS)))
         page.keyboard.press("Home")
         expect(slider).to_have_attribute("aria-valuenow", "1")
-        expect(slider).to_have_attribute("aria-valuetext", re.compile(f": {re.escape(contributions(WEEKS[0]))}(, busiest week)?$"))
+        expect(slider).to_have_attribute("aria-valuetext", re.compile(f": {re.escape(contributions(WEEKS[0]))}{', busiest week' if peak == 0 else ''}$"))
         # The arrows stepped weeks, not stops.
         self.assertEqual(page.evaluate("location.hash"), hash_before)
         expect(page.locator('main section[data-stop="1"]:not([inert])')).to_have_count(1)
