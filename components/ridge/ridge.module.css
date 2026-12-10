@@ -89,19 +89,6 @@
   text-decoration: none;
 }
 
-.tools { display: flex; align-items: center; gap: 14px; }
-
-.pill {
-  min-height: 32px;
-  padding: 5px 14px;
-  border: 1px solid var(--ink);
-  border-radius: 99px;
-  color: var(--ink);
-  font-size: 14px;
-}
-.pill[hidden] { display: none; }
-.pill svg { display: block; }
-
 .stop {
   position: fixed;
   inset: 0;
@@ -338,7 +325,6 @@
   .list { max-height: 46vh; }
   .wp { justify-content: center; min-width: 44px; }
   .wp span { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); white-space: nowrap; }
-  .tools { gap: 10px; }
 }
 
 /* Short screens (landscape phones): smaller type, tighter padding, and the search bar joins the flow below the intro. */

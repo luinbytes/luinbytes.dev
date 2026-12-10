@@ -6,6 +6,7 @@ import re
 import signal
 import subprocess
 import unittest
+from datetime import date, timedelta
 from pathlib import Path
 
 from playwright.sync_api import Page, expect, sync_playwright
@@ -16,8 +17,6 @@ from browser_test import (
 
 SHORT_VIEWPORTS = ((844, 390), (667, 375), (568, 320))
 WEEKS = [sum(SNAPSHOT["calendar"]["days"][i:i + 7]) for i in range(0, len(SNAPSHOT["calendar"]["days"]), 7)]
-# Copy that only holds once the script has drawn the range and turned repos into disclosures.
-WORKSPACE_COPY = ("The mountains in front", "Point at or tap any peak", "Open one to read more")
 
 
 def contributions(count: int) -> str:
@@ -503,16 +502,16 @@ class RidgeFixesTests(unittest.TestCase):
 
     # 5. Weekly values have a text equivalent, a keyboard control and tap support.
     # Expectations come from the snapshot, so any busiest week (first, last or between) and any count work.
-    def test_biggest_week_is_text_and_weeks_step_by_keyboard(self) -> None:
+    def test_week_explorer_starts_at_the_biggest_week_and_steps_by_keyboard(self) -> None:
         page = self.new_page(reduced_motion="reduce")
         self.goto_home(page)
         self.walk(page, 1)
         ridge = self.stop(page, 1)
         peak = WEEKS.index(max(WEEKS))
-        biggest = re.search(r"Biggest week: ([\d,]+), week of ([^.]+)\.", ridge.inner_text())
-        self.assertIsNotNone(biggest)
-        self.assertEqual(biggest[1], f"{WEEKS[peak]:,}")
-        label = biggest[2]
+        week_start = date.fromisoformat(SNAPSHOT["calendar"]["start"]) + timedelta(weeks=peak)
+        label = page.evaluate("""start => new Date(start).toLocaleDateString('en-GB', {
+            timeZone: 'UTC', day: 'numeric', month: 'short',
+        })""", week_start.isoformat())
         slider = ridge.get_by_role("slider", name="Weekly contributions")
         hash_before = page.evaluate("location.hash")
         slider.focus()
@@ -907,11 +906,7 @@ class RidgeFixesTests(unittest.TestCase):
         expect(mark).to_be_focused()
         expect(page.get_by_role("slider")).to_have_count(0)
         expect(page.locator("[aria-current], [aria-keyshortcuts], [aria-expanded]")).to_have_count(0)
-        text = page.locator("body").inner_text()
-        for copy in WORKSPACE_COPY:
-            with self.subTest(static=copy):
-                self.assertNotIn(copy, text)
-        self.assertIn("The last 12 months", text)
+        expect(page.get_by_text("Open one to read more")).to_have_count(0)
 
         page = self.new_page(reduced_motion="reduce")
         self.goto_home(page)
@@ -919,9 +914,7 @@ class RidgeFixesTests(unittest.TestCase):
         expect(mark).to_have_attribute("aria-hidden", "true")
         expect(mark).to_have_attribute("tabindex", "-1")
         expect(page.get_by_role("slider", name="Weekly contributions")).to_have_count(1)
-        for copy in WORKSPACE_COPY:
-            with self.subTest(mounted=copy):
-                expect(page.locator("main").get_by_text(copy)).to_have_count(1)
+        expect(page.locator("main").get_by_text("Open one to read more")).to_have_count(1)
 
     # F8 4. A touch-first device with a trackpad or mouse attached still gets keyboard hints.
     def test_hybrid_touch_device_with_a_fine_pointer_shows_key_hints(self) -> None:
@@ -940,7 +933,6 @@ class RidgeFixesTests(unittest.TestCase):
         })()""")
         self.goto_home(page)
         self.assertTrue(page.evaluate("matchMedia('(hover: none) and (pointer: coarse)').matches"))
-        expect(page.get_by_role("button", name="Search", exact=True)).to_have_text("⌘K")
         expect(page.get_by_role("button", name=re.compile("Search projects")).locator("kbd")).to_have_text("⌘K")
 
 

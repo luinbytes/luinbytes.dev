@@ -1,4 +1,3 @@
-import { Search } from "lucide-react";
 import { Fragment, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, useSyncExternalStore, type KeyboardEvent as ReactKeyboardEvent, type MouseEvent } from "react";
 
 import { CommandPalette } from "@/components/command-palette";
@@ -56,7 +55,6 @@ type Anim = {
   tick: number;
   raf: number;
   reduce: boolean;
-  paused: boolean;
   light: boolean;
   /** Element to focus once the target stop is interactive again. */
   focusNext: (() => HTMLElement | null | undefined) | null;
@@ -83,7 +81,6 @@ export function RidgeHome({ data }: { data: GithubData }) {
   const refocusRef = useRef<HTMLElement | null>(null);
   const reposRef = useRef(repos);
   reposRef.current = repos;
-  const [paused, setPaused] = useState(false);
   // Relative push dates depend on today, so the prerender shows absolute dates until mount.
   const [now, setNow] = useState<Date | null>(null);
   // Before mount (or if the script never loads) the page is a plain static layout; see .home:not([data-ready]).
@@ -103,7 +100,7 @@ export function RidgeHome({ data }: { data: GithubData }) {
   const tipRef = useRef<HTMLDivElement>(null);
   const paletteOpenRef = useRef(false);
   const kickRef = useRef<() => void>(() => {});
-  const anim = useRef<Anim>({ cam: 0, target: 0, t: 0, last: 0, tick: 0, raf: 0, reduce: false, paused: false, light: false, focusNext: null });
+  const anim = useRef<Anim>({ cam: 0, target: 0, t: 0, last: 0, tick: 0, raf: 0, reduce: false, light: false, focusNext: null });
 
   paletteOpenRef.current = paletteOpen;
 
@@ -275,13 +272,13 @@ export function RidgeHome({ data }: { data: GithubData }) {
       renderer?.draw({ cam: a.cam, t: a.t, scheme: a.light ? "light" : "dark", marker: alpha ? { u: hover.u, alpha } : null });
     };
 
-    // Full rate while the camera moves, ~20 fps for the idle drift, stopped when paused, reduced or hidden.
+    // Full rate while the camera moves, ~20 fps for idle drift, which stops with reduced motion or when the page is hidden.
     const frame = (now: number) => {
       a.raf = 0;
       if (document.hidden) return;
       const moving = Math.abs(a.target - a.cam) > 0.002;
       const gliding = hoverMoving();
-      const drifting = !a.paused && !a.reduce;
+      const drifting = !a.reduce;
       if (!moving && !gliding && drifting && now - a.last < 50) {
         a.raf = requestAnimationFrame(frame);
         return;
@@ -468,16 +465,15 @@ export function RidgeHome({ data }: { data: GithubData }) {
     };
   }, [data.calendar.start, go, weeks]);
 
-  // Media and drift settings feed the loop without restarting it.
+  // Media preferences feed the loop without restarting it.
   useEffect(() => {
     const a = anim.current;
     a.reduce = reduce;
-    a.paused = paused;
     a.light = light;
     if (reduce) a.cam = a.target;
     a.last = 0;
     kickRef.current();
-  }, [reduce, paused, light]);
+  }, [reduce, light]);
 
   // Plain primary clicks walk in place; modified or other-button clicks keep the browser's link behaviour.
   const goLink = (i: StopIndex, focusHeading = false) => (e: MouseEvent<HTMLAnchorElement>) => {
@@ -513,18 +509,10 @@ export function RidgeHome({ data }: { data: GithubData }) {
 
       <header className={`${styles.header} ${styles.gut}`}>
         <a ref={markRef} className={styles.mark} href={stopHash(0)} onClick={goLink(0, true)} aria-hidden={ready && stop === 0} tabIndex={ready && stop === 0 ? -1 : undefined}>Lu</a>
-        <div className={styles.tools}>
-          <span className={styles.num} data-needs-js="">
-            <span aria-hidden="true">{`0${stop + 1}/04`}</span>
-            <span className={styles.sr}>{`Section ${stop + 1} of ${STOPS.length}: ${STOPS[stop].title}`}</span>
-          </span>
-          <button type="button" className={styles.pill} hidden={reduce} data-needs-js="" onClick={() => setPaused((p) => !p)}>
-            {paused ? "Resume drift" : "Pause drift"}
-          </button>
-          <button type="button" className={`${styles.pill} ${styles.num}`} aria-label="Search" aria-keyshortcuts={shortcut?.aria} data-needs-js="" onClick={() => setPaletteOpen(true)}>
-            {shortcut ? shortcut.text : <Search size={16} aria-hidden="true" />}
-          </button>
-        </div>
+        <span className={styles.num} data-needs-js="">
+          <span aria-hidden="true">{`0${stop + 1}/04`}</span>
+          <span className={styles.sr}>{`Section ${stop + 1} of ${STOPS.length}: ${STOPS[stop].title}`}</span>
+        </span>
       </header>
 
       <main>
@@ -544,10 +532,6 @@ export function RidgeHome({ data }: { data: GithubData }) {
           <h2 ref={headingRef(1)} className={styles.lede} tabIndex={-1}>
             {legacyAnchor(1)}{headline.lead}<em>{headline.total}</em>{headline.rest}
           </h2>
-          <p className={`${styles.px} ${styles.sub}`}>
-            {ready ? "The mountains in front are the last 12 months, one peak per week" : "The last 12 months"}: {number.format(data.totals.contributions)} contributions in all.
-            {" "}Biggest week: {number.format(weeks[peakWeek] ?? 0)}, week of {weekLabel(data.calendar.start, peakWeek)}.{ready && " Point at or tap any peak for its week."}
-          </p>
           <dl className={styles.stats}>
             <div><dt>Pull requests</dt><dd>{number.format(data.totals.pullRequests)}</dd></div>
             <div><dt>Commits</dt><dd>{number.format(data.totals.commits)}</dd></div>
