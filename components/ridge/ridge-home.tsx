@@ -5,6 +5,7 @@ import { CommandPalette } from "@/components/command-palette";
 import { useKeyboardHints } from "@/components/use-keyboard-hints";
 import { busiestDay, longestStreak, relativeDay, weeklyTotals, type GithubData } from "@/lib/github-data";
 import { createRidgeRenderer, type RidgeRenderer } from "@/lib/ridge";
+import { easeTowards, smoothDamp } from "@/lib/ridge/math";
 import { startLiveRepos } from "./live-repos";
 import {
   STOPS,
@@ -39,12 +40,20 @@ const toStop = (i: number) => Math.max(0, Math.min(3, Math.round(i))) as StopInd
 const contributions = (n: number) => `${number.format(n)} contribution${n === 1 ? "" : "s"}`;
 /** Arrow, page and Home/End keys step the week explorer; anything else is left to the page. */
 const WEEK_STEPS: Record<string, number> = { ArrowLeft: -1, ArrowDown: -1, ArrowRight: 1, ArrowUp: 1, PageDown: -4, PageUp: 4, Home: -Infinity, End: Infinity };
+/** A week can be picked while the camera is this close to Activity; the readout and marker fade out over READOUT_FADE. */
+const READOUT_REACH = 0.15;
+const READOUT_FADE = 0.4;
+/** Milliseconds: the marker's glide between weeks (critically damped) and the readout's fade time constant. */
+const MARKER_GLIDE = 100;
+const READOUT_TAU = 50;
 
 type Anim = {
   cam: number;
   target: StopIndex;
   t: number;
   last: number;
+  /** When the idle drift last advanced; it steps every 50 ms even while the marker glides at full rate. */
+  tick: number;
   raf: number;
   reduce: boolean;
   paused: boolean;
@@ -98,7 +107,7 @@ export function RidgeHome({ data }: { data: GithubData }) {
   const tipRef = useRef<HTMLDivElement>(null);
   const paletteOpenRef = useRef(false);
   const kickRef = useRef<() => void>(() => {});
-  const anim = useRef<Anim>({ cam: 0, target: 0, t: 0, last: 0, raf: 0, reduce: false, paused: false, light: false, focusNext: null });
+  const anim = useRef<Anim>({ cam: 0, target: 0, t: 0, last: 0, tick: 0, raf: 0, reduce: false, paused: false, light: false, focusNext: null });
 
   paletteOpenRef.current = paletteOpen;
 
@@ -203,6 +212,49 @@ export function RidgeHome({ data }: { data: GithubData }) {
       renderer.fitSummitBelow(peak / vh);
     };
 
+    // The hovered (or tapped, or explorer-picked) week. Its marker glides along the ridge in year position `u`,
+    // and the readout is placed from the marker every frame, so both ride the camera with the range.
+    const tip = tipRef.current;
+    const hover = { week: -1, on: false, u: 0, v: 0, vis: 0 };
+    // A week picked (by keyboard) while the camera is still on its way to Activity; shown once it arrives.
+    let pending = -1;
+    const weekU = (wi: number) => (weeks.length > 1 ? wi / (weeks.length - 1) : 0);
+    const hoverAlpha = () => (hover.week < 0 ? 0 : hover.vis * clamp01(1 - Math.abs(a.cam - 1) / READOUT_FADE));
+    const hoverMoving = () => hover.week >= 0 && (hover.u !== weekU(hover.week) || hover.vis !== (hover.on ? 1 : 0));
+    const stepHover = (dt: number) => {
+      if (a.target !== 1) {
+        hover.on = false;
+        pending = -1;
+      }
+      if (pending >= 0 && nearActivity()) {
+        selectWeek(pending);
+        pending = -1;
+      }
+      if (hover.week < 0) return;
+      const goal = hover.on ? 1 : 0;
+      const u = weekU(hover.week);
+      if (a.reduce) {
+        hover.vis = goal;
+        hover.u = u;
+        hover.v = 0;
+        return;
+      }
+      const vis = easeTowards(hover.vis, goal, READOUT_TAU, dt);
+      hover.vis = Math.abs(goal - vis) < 0.01 ? goal : vis;
+      // Settles within a hundredth of a week.
+      [hover.u, hover.v] = smoothDamp(hover.u, u, hover.v, MARKER_GLIDE, dt, 0.01 / weeks.length);
+    };
+    const placeTip = () => {
+      if (!tip) return;
+      const alpha = hoverAlpha();
+      write(tip, "opacity", String(alpha));
+      if (!alpha || !renderer) return;
+      // The exact (unsnapped) crest, so the readout slides smoothly instead of stepping a pixel column at a time.
+      const c = renderer.crestAt(hover.u, a.cam, true);
+      const x = c.x * vw;
+      write(tip, "transform", `translate(${Math.min(vw - 190, x + 14)}px, ${c.y * vh - 64}px)`);
+    };
+
     const place = () => {
       const cam = a.cam;
       stops.forEach((el, i) => {
@@ -225,7 +277,7 @@ export function RidgeHome({ data }: { data: GithubData }) {
         a.focusNext()?.focus();
         a.focusNext = null;
       }
-      if (Math.abs(cam - 1) > 0.15) hideTip();
+      placeTip();
       // Only the hero reads --wd; setting it on the hero alone keeps the rest of the page out of the style recalc.
       const hero = headingRefs.current[0];
       if (hero) write(hero, "--wd", `${100 + Math.min(1, cam) * 25}%`);
@@ -241,7 +293,10 @@ export function RidgeHome({ data }: { data: GithubData }) {
         if (summit.dataset.flip !== String(flip)) summit.dataset.flip = String(flip);
       }
     };
-    const paint = () => renderer?.draw({ cam: a.cam, t: a.t, scheme: a.light ? "light" : "dark" });
+    const paint = () => {
+      const alpha = hoverAlpha();
+      renderer?.draw({ cam: a.cam, t: a.t, scheme: a.light ? "light" : "dark", marker: alpha ? { u: hover.u, alpha } : null });
+    };
     const draw = () => {
       if (onScreen) paint();
     };
@@ -251,8 +306,9 @@ export function RidgeHome({ data }: { data: GithubData }) {
       a.raf = 0;
       if (document.hidden) return;
       const moving = Math.abs(a.target - a.cam) > 0.002;
+      const gliding = hoverMoving();
       const drifting = !a.paused && !a.reduce && onScreen;
-      if (!moving && drifting && now - a.last < 50) {
+      if (!moving && !gliding && drifting && now - a.last < 50) {
         a.raf = requestAnimationFrame(frame);
         return;
       }
@@ -260,12 +316,16 @@ export function RidgeHome({ data }: { data: GithubData }) {
       if (moving) a.cam += (a.target - a.cam) * (1 - Math.pow(0.93, dt / 16.7));
       else {
         a.cam = a.target;
-        if (drifting) a.t += 1.2;
+        if (drifting && now - a.tick >= 50) {
+          a.t += 1.2;
+          a.tick = now;
+        }
       }
+      stepHover(dt);
       draw();
       place();
       a.last = now;
-      if (moving || drifting) a.raf = requestAnimationFrame(frame);
+      if (moving || drifting || hoverMoving()) a.raf = requestAnimationFrame(frame);
     };
     const kick = () => {
       if (!a.raf && !document.hidden) a.raf = requestAnimationFrame(frame);
@@ -368,37 +428,53 @@ export function RidgeHome({ data }: { data: GithubData }) {
     };
 
     // Name the week under the pointer (or the tap, or the explorer's pick) while Activity is in view.
-    const tip = tipRef.current;
-    function hideTip() {
-      if (tip) tip.style.opacity = "0";
+    function nearActivity() {
+      return a.target === 1 && Math.abs(a.cam - 1) <= READOUT_REACH;
     }
-    const showTip = (wi: number, x: number, y: number) => {
+    function selectWeek(wi: number) {
       if (!tip) return;
-      tip.children[0].textContent = `Week of ${weekLabel(data.calendar.start, wi)}`;
-      tip.children[1].textContent = contributions(weeks[wi]);
-      tip.style.left = `${Math.min(vw - 190, x + 14)}px`;
-      tip.style.top = `${y - 64}px`;
-      tip.style.opacity = "1";
+      if (hover.week !== wi) {
+        tip.children[0].textContent = `Week of ${weekLabel(data.calendar.start, wi)}`;
+        tip.children[1].textContent = contributions(weeks[wi]);
+      }
+      // A marker that was hidden appears on its week; a showing one glides there along the ridge,
+      // dropping any speed it still carries towards a week on the other side.
+      if (hover.week < 0 || hover.vis === 0) [hover.u, hover.v] = [weekU(wi), 0];
+      else if (hover.v * (weekU(wi) - hover.u) < 0) hover.v = 0;
+      hover.week = wi;
+      hover.on = true;
+    }
+    const showWeek = (wi: number) => {
+      if (!tip || !renderer) return;
+      if (!nearActivity()) {
+        pending = a.target === 1 ? wi : -1;
+        return;
+      }
+      // Already the week on show (a pointer moving within it): nothing to redraw.
+      if (hover.on && hover.week === wi) return;
+      selectWeek(wi);
+      kick();
     };
-    showWeekRef.current = (wi) => {
-      if (!renderer || Math.abs(a.cam - 1) > 0.15) return;
-      const c = renderer.crest(wi, a.cam);
-      showTip(wi, c.x * vw, c.y * vh);
+    const hideWeek = () => {
+      if (!hover.on) return;
+      hover.on = false;
+      kick();
     };
+    showWeekRef.current = showWeek;
     const onPointer = (e: PointerEvent) => {
       if (!tip || !renderer) return;
       // Touch has no hover: a tap names its week, and swipes are left to navigation.
       if (e.pointerType === "touch" && e.type === "pointermove") return;
-      if (Math.abs(a.cam - 1) > 0.15) return hideTip();
-      if ((e.target as Element | null)?.closest?.("a, button, h2, p, dl, header, nav, dialog")) return hideTip();
+      if (!nearActivity()) return hideWeek();
+      if ((e.target as Element | null)?.closest?.("a, button, h2, p, dl, header, nav, dialog")) return hideWeek();
       const u = renderer.ridgeU(e.clientX / vw, a.cam);
-      if (u < 0 || u > 1 || e.clientY < vh * 0.45) return hideTip();
+      if (u < 0 || u > 1 || e.clientY < vh * 0.45) return hideWeek();
       const wi = Math.round(u * (weeks.length - 1));
       if (e.type === "pointerdown") {
         weekRef.current = wi;
         setWeek(wi);
       }
-      showTip(wi, e.clientX, e.clientY);
+      showWeek(wi);
     };
 
     const onVisibility = () => {

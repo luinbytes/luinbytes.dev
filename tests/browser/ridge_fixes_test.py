@@ -1,5 +1,6 @@
 """Regression tests for the Ridge review fixes. Stops are addressed by index, not name."""
 
+import math
 import os
 import re
 import signal
@@ -21,6 +22,84 @@ WORKSPACE_COPY = ("The mountains in front", "Point at or tap any peak", "Open on
 
 def contributions(count: int) -> str:
     return f"{count:,} contribution{'' if count == 1 else 's'}"
+
+# The hover marker is drawn into the canvas in two exact palette colours; its ring (the front range's own colour) can never
+# come out of the dithered quantiser, so its pixels find the marker. Returns its centre in canvas pixels.
+MARKER_RING = {"dark": (0x17, 0x0C, 0x3A), "light": (0x6C, 0x4A, 0x7C)}
+FIND_MARKER = """(ring) => {
+  const canvas = document.querySelector('canvas');
+  const W = canvas.width, H = canvas.height;
+  const d = canvas.getContext('2d').getImageData(0, 0, W, H).data;
+  let x0 = W, x1 = -1, y0 = H, y1 = -1, n = 0;
+  for (let i = 0; i < d.length; i += 4) {
+    if (d[i] !== ring[0] || d[i + 1] !== ring[1] || d[i + 2] !== ring[2]) continue;
+    const p = i / 4, x = p % W, y = (p - x) / W;
+    n++; x0 = Math.min(x0, x); x1 = Math.max(x1, x); y0 = Math.min(y0, y); y1 = Math.max(y1, y);
+  }
+  return n ? { cx: (x0 + x1) / 2, cy: (y0 + y1) / 2, n, W, H } : null;
+}"""
+# Records the marker (and the readout) now and on every animation frame after until every condition in `until` holds or 240 frames pass:
+# `column` (the whole marker shows in that canvas column), `tip` (the readout's opacity) and `rest` (the camera rests on that stop).
+SAMPLE_FRAMES = """([ring, until]) => {
+  const find = """ + FIND_MARKER + """;
+  const stop = (s) => (until.column === undefined || (s.marker && s.marker.cx === until.column && s.marker.n === 8))
+    && (until.tip === undefined || s.tip.opacity === until.tip)
+    && (until.rest === undefined || document.querySelector(`main section[data-stop="${until.rest}"]`).style.opacity === '1');
+  const tip = document.querySelector('[data-tip]');
+  const samples = [];
+  window.__frames = new Promise((resolve) => {
+    const tick = () => {
+      const box = tip.getBoundingClientRect();
+      const s = { marker: find(ring), tip: { x: box.left, y: box.top, opacity: Number(tip.style.opacity || 0) } };
+      samples.push(s);
+      if (stop(s) || samples.length >= 240) resolve(samples); else requestAnimationFrame(tick);
+    };
+    tick();
+  });
+}"""
+# Counts canvas frames drawn (the renderer puts one image per frame).
+COUNT_DRAWS = """(() => {
+  const put = CanvasRenderingContext2D.prototype.putImageData;
+  window.__draws = 0;
+  CanvasRenderingContext2D.prototype.putImageData = function (...args) { window.__draws++; return put.apply(this, args); };
+})();"""
+NEXT_FRAME = "() => new Promise((resolve) => requestAnimationFrame(() => requestAnimationFrame(resolve)))"
+# A y on the range (the topmost element, so a pointer there names a week) in screen column `x`, if any.
+GRAPH_Y = """(x) => {
+  for (let fy = 0.92; fy > 0.46; fy -= 0.01) if (document.elementFromPoint(x, innerHeight * fy)?.hasAttribute('data-graph')) return innerHeight * fy;
+  return null;
+}"""
+
+
+def _ridge_level(weeks: list[int]):
+    """lib/ridge/math.ts createRidgeShape().level, ported: the Gaussian-smoothed weekly curve, highest sample 1."""
+    n = len(weeks)
+
+    def raw(u: float) -> float:
+        f = u * (n - 1)
+        g = [math.exp(-(((f - i) / 1.5) ** 2)) for i in range(n)]
+        return sum(w * k for w, k in zip(weeks, g)) / sum(g)
+
+    top = max(raw(i / 299) for i in range(300))
+    return lambda u: raw(u) / top
+
+
+RIDGE_LEVEL = _ridge_level(WEEKS)
+
+
+def front_top(fx: float, aspect: float, t: float = 0, cam: float = 1, rise: float = 0.52) -> float:
+    """The drawn front-range top at screen fraction `fx` (lib/ridge/math.ts frontTop with the renderer's procedural range)."""
+    x = (fx + cam) * 1000 * aspect / 1.6 + 6000 + t * 6
+    noise = sum(math.sin(x * 0.0021 * k * 1.9 + k * k * 1.3) / k + math.sin(x * 0.0093 * k + k * 5.1) / (k * 4) for k in range(1, 7))
+    rough = 0.7 - noise * 0.055
+    u = (fx + cam - 1 - 0.05) / 0.9
+    blend = min(1, min(u + 0.08, 1.08 - u) / 0.12) if -0.08 < u < 1.08 else 0
+    return rough + (0.92 - rise * RIDGE_LEVEL(min(1, max(0, u))) - rough) * blend
+
+
+def week_x(week: int, width: int) -> float:
+    return width * (week / (len(WEEKS) - 1) * 0.9 + 0.05)
+
 
 # Focuses every visible focusable in the active stop and reports any that end up off screen,
 # under the header or the waypoints, or covered by something else.
@@ -139,6 +218,221 @@ class RidgeFixesTests(unittest.TestCase):
         }""")
         assert point, "no part of the range is uncovered"
         return point
+
+    def settle(self, page: Page, index: int) -> None:
+        """Waits for the camera to come to rest on stop `index` (its opacity is exactly 1 only there)."""
+        page.wait_for_function("(i) => document.querySelector(`main section[data-stop=\"${i}\"]`).style.opacity === '1'", arg=index)
+
+    def marker(self, page: Page, scheme: str = "dark"):
+        return page.evaluate(FIND_MARKER, list(MARKER_RING[scheme]))
+
+    def wait_for_no_marker(self, page: Page, scheme: str = "dark") -> None:
+        page.wait_for_function("(ring) => (" + FIND_MARKER + ")(ring) === null", arg=list(MARKER_RING[scheme]))
+
+    def wait_for_marker_column(self, page: Page, column: int, scheme: str = "dark") -> None:
+        page.wait_for_function("([ring, column]) => (" + FIND_MARKER + ")(ring)?.cx === column && (" + FIND_MARKER + ")(ring).n === 8",
+                               arg=[list(MARKER_RING[scheme]), column])
+
+    def open_weeks(self, page: Page, count: int = 2, gap: int = 10, start: int = 4) -> list[tuple[int, float, float]]:
+        """Interior weeks (where the curve alone draws the crest) with an uncovered pointer spot: (week, x, y)."""
+        width = page.viewport_size["width"]
+        found = []
+        for week in range(start, len(WEEKS) - 6):
+            if found and week - found[-1][0] < gap:
+                continue
+            x = week_x(week, width)
+            y = page.evaluate(GRAPH_Y, x)
+            if y is not None:
+                found.append((week, x, y))
+            if len(found) == count:
+                return found
+        self.fail("not enough of the range is uncovered")
+
+    def crest_row(self, page: Page, column: float) -> int:
+        """The first front-range canvas row in `column`, from the ported ridge maths (camera at rest on Activity)."""
+        width, height = page.viewport_size["width"], page.viewport_size["height"]
+        rows = math.ceil(height / 4)
+        return math.floor(front_top(column / math.ceil(width / 4), width / height) * rows) + 1
+
+    # Hover marker and week readout (the canvas is 4 CSS px per pixel at 1440 x 900).
+    def test_marker_sits_on_the_crest_of_the_hovered_week(self) -> None:
+        for scheme in ("dark", "light"):
+            page = self.new_page(viewport={"width": 1440, "height": 900}, color_scheme=scheme, reduced_motion="reduce")
+            self.goto_home(page, "#activity")
+            # The ported maths agrees with the page's own summit leader, which ends 4px into the biggest week's crest.
+            summit = page.evaluate("""() => {
+              const el = document.querySelector('[data-home] > [aria-hidden="true"]:has(> b)');
+              // The label is placed by translate3d(x, y, 0), with translateX(-100%) appended when it flips.
+              const [, x, y] = el.style.transform.match(/translate3d\\(([^,]+)px, ([^,]+)px/);
+              return { x: parseFloat(x), y: parseFloat(y) + el.offsetHeight + parseFloat(getComputedStyle(el, '::after').height) - 4 };
+            }""")
+            self.assertAlmostEqual(summit["y"] / 900, front_top(summit["x"] / 1440, 1.6), delta=0.5 / 900)
+
+            self.assertIsNone(self.marker(page, scheme))
+            for week, x, y in self.open_weeks(page, 3):
+                page.mouse.move(x, y)
+                tip = page.locator("[data-tip]")
+                expect(tip).to_contain_text(contributions(WEEKS[week]))
+                column = math.floor(x / 4)
+                self.wait_for_marker_column(page, column, scheme)
+                marker = self.marker(page, scheme)
+                self.assertEqual(marker["cy"], self.crest_row(page, column), f"{scheme} week {week}")
+                # The readout stands just right of and above the marker.
+                box = tip.bounding_box()
+                self.assertAlmostEqual(box["x"], x + 14, delta=4)
+                self.assertAlmostEqual(box["y"] + 64, marker["cy"] * 4, delta=6)
+            # Leaving the range hides both.
+            page.mouse.move(720, 100)
+            expect(page.locator("[data-tip]")).to_have_css("opacity", "0")
+            self.assertIsNone(self.marker(page, scheme))
+            page.close()
+
+    def test_marker_glides_along_the_ridge_between_weeks(self) -> None:
+        page = self.new_page(viewport={"width": 1440, "height": 900}, color_scheme="dark", reduced_motion="no-preference")
+        self.goto_home(page, "#activity")
+        self.settle(page, 1)
+        (a, ax, ay), (b, bx, by) = self.open_weeks(page, 2, gap=12)
+        page.mouse.move(ax, ay)
+        self.wait_for_marker_column(page, math.floor(ax / 4))
+        page.wait_for_function("() => document.querySelector('[data-tip]').style.opacity === '1'")
+        column_b = math.floor(bx / 4)
+        page.evaluate(SAMPLE_FRAMES, [list(MARKER_RING["dark"]), {"column": column_b}])
+        page.mouse.move(bx, by)
+        samples = page.evaluate("window.__frames")
+        columns = [s["marker"]["cx"] for s in samples]
+        self.assertEqual(columns[-1], column_b)
+        between = [s["marker"] for s in samples if math.floor(ax / 4) < s["marker"]["cx"] < column_b]
+        self.assertGreaterEqual(len(between), 4, f"teleported: {columns}")
+        self.assertEqual(columns, sorted(columns), "stepped back")
+        for m in between:
+            self.assertEqual(m["n"], 8)
+            self.assertEqual(m["cy"], self.crest_row(page, m["cx"]), f"off the ridge at column {m['cx']}")
+        # The readout rides along with the marker and names week B.
+        tips = [s["tip"]["x"] for s in samples]
+        self.assertEqual(tips, sorted(tips))
+        expect(page.locator("[data-tip]")).to_contain_text(contributions(WEEKS[b]))
+
+    def test_readout_follows_the_range_smoothly_into_and_out_of_activity(self) -> None:
+        page = self.new_page(viewport={"width": 1440, "height": 900}, color_scheme="dark", reduced_motion="no-preference")
+        self.goto_home(page, "#activity")
+        self.settle(page, 1)
+        # Far enough into the year that the week the pointer finds mid-pan is still an interior one.
+        ((_, x, y),) = self.open_weeks(page, 1, start=20)
+        self.walk(page, 0)
+        self.settle(page, 0)
+        # A hand resting on the range: pointer moves at one spot until the week shows, then stillness while the camera eases in.
+        page.evaluate("""([x, y]) => {
+          const tip = document.querySelector('[data-tip]');
+          const nudge = () => {
+            if (Number(tip.style.opacity) > 0) return;
+            document.elementFromPoint(x, y)?.dispatchEvent(new PointerEvent('pointermove', { clientX: x, clientY: y, pointerType: 'mouse', bubbles: true }));
+            requestAnimationFrame(nudge);
+          };
+          requestAnimationFrame(nudge);
+        }""", [x, y])
+        page.evaluate(SAMPLE_FRAMES, [list(MARKER_RING["dark"]), {"tip": 1, "rest": 1}])
+        page.keyboard.press("2")
+        frames = [s["tip"] for s in page.evaluate("window.__frames") if s["tip"]["opacity"] > 0]
+        xs = [f["x"] for f in frames]
+        ys = [f["y"] for f in frames]
+        opacity = [f["opacity"] for f in frames]
+        self.assertGreater(len(frames), 5)
+        self.assertEqual(xs, sorted(xs, reverse=True), "readout reversed while the camera eased in")
+        self.assertLess(max(ys) - min(ys), 1, "readout bobbed while the camera eased in")
+        self.assertGreater(xs[0] - xs[-1], 50, "readout did not ride along with the range")
+        self.assertEqual(opacity, sorted(opacity), "readout flickered while fading in")
+        self.assertLess(opacity[0], 0.9, "readout popped in")
+        # It ends beside the hovered week's marker (the readout uses the exact crest, the marker its pixel column).
+        marker = self.marker(page)
+        self.assertEqual(marker["n"], 8)
+        self.assertTrue(marker["cx"] * 4 - 0.5 <= xs[-1] - 14 < marker["cx"] * 4 + 4.5, f"readout {xs[-1]} vs marker column {marker['cx']}")
+
+        # Out again: it rides off with the range and fades, never jumping back or popping out.
+        page.evaluate(SAMPLE_FRAMES, [list(MARKER_RING["dark"]), {"tip": 0}])
+        page.keyboard.press("3")
+        frames = page.evaluate("window.__frames")
+        xs = [f["tip"]["x"] for f in frames if f["tip"]["opacity"] > 0]
+        opacity = [f["tip"]["opacity"] for f in frames]
+        self.assertEqual(frames[-1]["tip"]["opacity"], 0)
+        self.assertEqual(xs, sorted(xs, reverse=True), "readout reversed while the camera eased out")
+        self.assertEqual(opacity, sorted(opacity, reverse=True), "readout flickered while fading out")
+        self.assertGreaterEqual(sum(0 < o < 0.9 for o in opacity), 3, f"readout popped out: {opacity}")
+        self.assertIsNone(self.marker(page))
+
+    def test_reduced_motion_jumps_the_marker_and_readout(self) -> None:
+        page = self.new_page(viewport={"width": 1440, "height": 900}, color_scheme="dark", reduced_motion="reduce")
+        self.goto_home(page, "#activity")
+        (a, ax, ay), (b, bx, by) = self.open_weeks(page, 2, gap=12)
+        column_a, column_b = math.floor(ax / 4), math.floor(bx / 4)
+        page.evaluate(SAMPLE_FRAMES, [list(MARKER_RING["dark"]), {"column": column_a}])
+        page.mouse.move(ax, ay)
+        frames = page.evaluate("window.__frames")
+        self.assertEqual((frames[0]["tip"]["opacity"], frames[0]["marker"]), (0, None), "sampling started after the move")
+        self.assertEqual({f["tip"]["opacity"] for f in frames}, {0, 1}, "readout faded in under reduced motion")
+        self.assertEqual(frames[-1]["marker"]["n"], 8, "marker dissolved in under reduced motion")
+        page.evaluate(SAMPLE_FRAMES, [list(MARKER_RING["dark"]), {"column": column_b}])
+        page.mouse.move(bx, by)
+        frames = page.evaluate("window.__frames")
+        self.assertEqual(frames[0]["marker"]["cx"], column_a, "sampling started after the move")
+        self.assertEqual({f["marker"]["cx"] for f in frames}, {column_a, column_b}, "marker glided under reduced motion")
+        # The explorer drives the same marker, straight to its week.
+        page.mouse.move(720, 100)
+        self.wait_for_no_marker(page)
+        slider = page.get_by_role("slider", name="Weekly contributions")
+        slider.focus()
+        page.keyboard.press("Home")
+        self.wait_for_marker_column(page, math.floor(week_x(0, 1440) / 4))
+        expect(page.locator("[data-tip]")).to_contain_text(contributions(WEEKS[0]))
+
+    def test_keyboard_week_picked_on_the_way_in_shows_on_arrival(self) -> None:
+        page = self.new_page(viewport={"width": 1440, "height": 900}, color_scheme="dark", reduced_motion="no-preference")
+        self.goto_home(page)
+        self.settle(page, 0)
+        # The moment Activity turns interactive (still too far off to name a week), focus the explorer and press End.
+        page.evaluate("""() => {
+          const stop = document.querySelector('main section[data-stop="1"]');
+          window.__picked = new Promise((resolve) => {
+            const seen = new MutationObserver(() => {
+              if (stop.inert) return;
+              seen.disconnect();
+              const slider = stop.querySelector('[role="slider"]');
+              slider.focus();
+              slider.dispatchEvent(new KeyboardEvent('keydown', { key: 'End', bubbles: true, cancelable: true }));
+              resolve({ opacity: Number(document.querySelector('[data-tip]').style.opacity || 0), cam: stop.style.transform });
+            });
+            seen.observe(stop, { attributes: true, attributeFilter: ['inert'] });
+          });
+        }""")
+        page.keyboard.press("2")
+        picked = page.evaluate("window.__picked")
+        self.assertEqual(picked["opacity"], 0, f"picked once already in reach: {picked}")
+        last = len(WEEKS) - 1
+        slider = page.get_by_role("slider", name="Weekly contributions")
+        expect(slider).to_have_attribute("aria-valuenow", str(last + 1))
+        self.settle(page, 1)
+        tip = page.locator("[data-tip]")
+        expect(tip).to_contain_text(contributions(WEEKS[last]))
+        page.wait_for_function("() => document.querySelector('[data-tip]').style.opacity === '1'")
+        self.wait_for_marker_column(page, math.floor(week_x(last, 1440) / 4))
+
+    def test_pointer_moves_within_the_shown_week_do_not_redraw(self) -> None:
+        page = self.new_page(viewport={"width": 1440, "height": 900}, color_scheme="dark", reduced_motion="reduce")
+        page.add_init_script(COUNT_DRAWS)
+        self.goto_home(page, "#activity")
+        (a, ax, ay), (b, bx, by) = self.open_weeks(page, 2)
+        page.mouse.move(ax, ay)
+        self.wait_for_marker_column(page, math.floor(ax / 4))
+        before = page.evaluate("window.__draws")
+        # Ten moves inside week A, each given two frames in which a requested redraw would run.
+        for i in range(10):
+            page.mouse.move(ax + (i % 5) - 2, ay + (i % 3) - 1)
+            page.evaluate(NEXT_FRAME)
+        # Then one move to week B draws exactly one frame.
+        page.mouse.move(bx, by)
+        self.wait_for_marker_column(page, math.floor(bx / 4))
+        page.evaluate(NEXT_FRAME)
+        self.assertEqual(page.evaluate("window.__draws") - before, 1)
+        expect(page.locator("[data-tip]")).to_contain_text(contributions(WEEKS[b]))
 
     # 1. Short viewports scroll the active stop and keep focused content clear of the chrome.
     def test_short_viewports_reach_every_control_in_every_stop(self) -> None:
