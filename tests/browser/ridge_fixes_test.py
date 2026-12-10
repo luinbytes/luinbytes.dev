@@ -555,6 +555,19 @@ class RidgeFixesTests(unittest.TestCase):
         self.assertEqual(page.evaluate("location.hash"), hash_before)
         expect(page.locator('main section[data-stop="1"]:not([inert])')).to_have_count(1)
 
+    def test_activity_stats_name_their_period(self) -> None:
+        # The headline covers this month; the stats under it cover the year. With and without the script.
+        for script in (True, False):
+            with self.subTest(script=script):
+                page = self.new_page(reduced_motion="reduce", java_script_enabled=script)
+                if script:
+                    self.goto_home(page, "#activity")
+                else:
+                    self.assertEqual(page.goto(f"{self.base_url}/#activity").status, 200)
+                stats = page.locator("dl[aria-labelledby='activity-period']")
+                expect(stats).to_have_accessible_name("Last 12 months")
+                expect(page.locator("#activity-period")).to_be_visible()
+
     def test_tapping_the_range_names_its_week(self) -> None:
         page = self.new_page(viewport={"width": 390, "height": 844}, is_mobile=True, has_touch=True, reduced_motion="reduce")
         self.goto_home(page)
