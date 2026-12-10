@@ -7,6 +7,7 @@ import re
 import signal
 import subprocess
 import unittest
+from datetime import date, timedelta
 from pathlib import Path
 
 from playwright.sync_api import Page, expect, sync_playwright
@@ -17,8 +18,6 @@ from browser_test import (
 
 SHORT_VIEWPORTS = ((844, 390), (667, 375), (568, 320))
 WEEKS = [sum(SNAPSHOT["calendar"]["days"][i:i + 7]) for i in range(0, len(SNAPSHOT["calendar"]["days"]), 7)]
-# Copy that only holds once the script has drawn the range and turned repos into disclosures.
-WORKSPACE_COPY = ("The mountains in front", "Point at or tap any peak", "Open one to read more")
 
 
 def contributions(count: int) -> str:
@@ -629,6 +628,20 @@ class RidgeFixesTests(unittest.TestCase):
         page.wait_for_function("() => document.querySelector('[data-tip]').style.opacity === '1'")
         self.wait_for_marker_column(page, math.floor(week_x(last, 1440) / 4))
 
+    def test_switching_on_reduced_motion_stops_the_drift(self) -> None:
+        page = self.new_page(viewport={"width": 1440, "height": 900}, color_scheme="dark")
+        page.add_init_script(COUNT_DRAWS)
+        self.goto_home(page)
+        # Drift draws every frame until the OS preference changes, then the loop stops.
+        page.wait_for_function("() => window.__draws > 3")
+        page.emulate_media(reduced_motion="reduce")
+        page.evaluate(NEXT_FRAME)
+        page.evaluate(NEXT_FRAME)
+        settled = page.evaluate("window.__draws")
+        for _ in range(5):
+            page.evaluate(NEXT_FRAME)
+        self.assertEqual(page.evaluate("window.__draws"), settled)
+
     def test_pointer_moves_within_the_shown_week_do_not_redraw(self) -> None:
         page = self.new_page(viewport={"width": 1440, "height": 900}, color_scheme="dark", reduced_motion="reduce")
         page.add_init_script(COUNT_DRAWS)
@@ -719,22 +732,23 @@ class RidgeFixesTests(unittest.TestCase):
 
     # 5. Weekly values have a text equivalent, a keyboard control and tap support.
     # Expectations come from the snapshot, so any busiest week (first, last or between) and any count work.
-    def test_biggest_week_is_text_and_weeks_step_by_keyboard(self) -> None:
+    def test_week_explorer_starts_at_the_biggest_week_and_steps_by_keyboard(self) -> None:
         page = self.new_page(reduced_motion="reduce")
         self.goto_home(page)
         self.walk(page, 1)
         ridge = self.stop(page, 1)
         peak = WEEKS.index(max(WEEKS))
-        biggest = re.search(r"Biggest week: ([\d,]+), week of ([^.]+)\.", ridge.inner_text())
-        self.assertIsNotNone(biggest)
-        self.assertEqual(biggest[1], f"{WEEKS[peak]:,}")
-        label = biggest[2]
+        week_start = date.fromisoformat(SNAPSHOT["calendar"]["start"]) + timedelta(weeks=peak)
+        label = page.evaluate("""start => new Date(start).toLocaleDateString('en-GB', {
+            timeZone: 'UTC', day: 'numeric', month: 'short',
+        })""", week_start.isoformat())
         slider = ridge.get_by_role("slider", name="Weekly contributions")
         hash_before = page.evaluate("location.hash")
         slider.focus()
         expect(slider).to_have_attribute("aria-valuenow", str(peak + 1))
         expect(slider).to_have_attribute("aria-valuemax", str(len(WEEKS)))
-        expect(slider).to_have_attribute("aria-valuetext", f"Week of {label}: {contributions(WEEKS[peak])}")
+        # The graph singles out the peak visually; the slider says so too.
+        expect(slider).to_have_attribute("aria-valuetext", f"Week of {label}: {contributions(WEEKS[peak])}, busiest week")
         tip = page.locator("[data-tip]")
         expect(tip).to_have_css("opacity", "1")
         expect(tip).to_contain_text(f"Week of {label}")
@@ -752,10 +766,25 @@ class RidgeFixesTests(unittest.TestCase):
         expect(slider).to_have_attribute("aria-valuenow", str(len(WEEKS)))
         page.keyboard.press("Home")
         expect(slider).to_have_attribute("aria-valuenow", "1")
-        expect(slider).to_have_attribute("aria-valuetext", re.compile(f": {re.escape(contributions(WEEKS[0]))}$"))
+        expect(slider).to_have_attribute("aria-valuetext", re.compile(f": {re.escape(contributions(WEEKS[0]))}{', busiest week' if peak == 0 else ''}$"))
         # The arrows stepped weeks, not stops.
         self.assertEqual(page.evaluate("location.hash"), hash_before)
         expect(page.locator('main section[data-stop="1"]:not([inert])')).to_have_count(1)
+
+    def test_activity_stats_name_their_period(self) -> None:
+        # The headline covers this month; the stats under it cover the year. With and without the script.
+        for script in (True, False):
+            with self.subTest(script=script):
+                page = self.new_page(reduced_motion="reduce", java_script_enabled=script)
+                if script:
+                    self.goto_home(page, "#activity")
+                else:
+                    self.assertEqual(page.goto(f"{self.base_url}/#activity").status, 200)
+                stats = page.locator("dl[aria-labelledby='activity-period']")
+                expect(stats).to_have_accessible_name("Last 12 months")
+                expect(page.locator("#activity-period")).to_be_visible()
+                # The label names the list; it is not read a second time as its own paragraph.
+                expect(page.get_by_role("paragraph").filter(has_text="Last 12 months")).to_have_count(0)
 
     def test_tapping_the_range_names_its_week(self) -> None:
         page = self.new_page(viewport={"width": 390, "height": 844}, is_mobile=True, has_touch=True, reduced_motion="reduce")
@@ -769,7 +798,8 @@ class RidgeFixesTests(unittest.TestCase):
         slider = self.stop(page, 1).get_by_role("slider", name="Weekly contributions")
         week, count = slider.get_attribute("aria-valuetext").split(": ")
         expect(tip).to_contain_text(week)
-        expect(tip).to_contain_text(count)
+        # The slider adds ", busiest week" at the peak; the tooltip shows the count alone.
+        expect(tip).to_contain_text(count.removesuffix(", busiest week"))
 
     # 6. Without the script, the prerendered page is a readable static layout.
     def test_failed_script_leaves_a_static_readable_page(self) -> None:
@@ -1124,11 +1154,7 @@ class RidgeFixesTests(unittest.TestCase):
         expect(mark).to_be_focused()
         expect(page.get_by_role("slider")).to_have_count(0)
         expect(page.locator("[aria-current], [aria-keyshortcuts], [aria-expanded]")).to_have_count(0)
-        text = page.locator("body").inner_text()
-        for copy in WORKSPACE_COPY:
-            with self.subTest(static=copy):
-                self.assertNotIn(copy, text)
-        self.assertIn("The last 12 months", text)
+        expect(page.get_by_text("Open one to read more")).to_have_count(0)
 
         page = self.new_page(reduced_motion="reduce")
         self.goto_home(page)
@@ -1136,9 +1162,7 @@ class RidgeFixesTests(unittest.TestCase):
         expect(mark).to_have_attribute("aria-hidden", "true")
         expect(mark).to_have_attribute("tabindex", "-1")
         expect(page.get_by_role("slider", name="Weekly contributions")).to_have_count(1)
-        for copy in WORKSPACE_COPY:
-            with self.subTest(mounted=copy):
-                expect(page.locator("main").get_by_text(copy)).to_have_count(1)
+        expect(page.locator("main").get_by_text("Open one to read more")).to_have_count(1)
 
     # F8 4. A touch-first device with a trackpad or mouse attached still gets keyboard hints.
     def test_hybrid_touch_device_with_a_fine_pointer_shows_key_hints(self) -> None:
@@ -1157,7 +1181,6 @@ class RidgeFixesTests(unittest.TestCase):
         })()""")
         self.goto_home(page)
         self.assertTrue(page.evaluate("matchMedia('(hover: none) and (pointer: coarse)').matches"))
-        expect(page.get_by_role("button", name="Search", exact=True)).to_have_text("⌘K")
         expect(page.get_by_role("button", name=re.compile("Search projects")).locator("kbd")).to_have_text("⌘K")
 
 

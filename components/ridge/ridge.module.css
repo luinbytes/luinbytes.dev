@@ -89,19 +89,6 @@
   text-decoration: none;
 }
 
-.tools { display: flex; align-items: center; gap: 14px; }
-
-.pill {
-  min-height: 32px;
-  padding: 5px 14px;
-  border: 1px solid var(--ink);
-  border-radius: 99px;
-  color: var(--ink);
-  font-size: 14px;
-}
-.pill[hidden] { display: none; }
-.pill svg { display: block; }
-
 .stop {
   position: fixed;
   inset: 0;
@@ -172,8 +159,10 @@
   grid-template-columns: repeat(2, minmax(0, 1fr));
   column-gap: 40px;
   max-width: 560px;
-  margin: 28px 0 0;
+  margin: 8px 0 0;
 }
+/* Names the stats' period: the headline above covers this month only. */
+.period { width: fit-content; margin: 28px 0 0; }
 .stats div {
   display: flex;
   align-items: baseline;
@@ -329,7 +318,8 @@
   .projects { grid-template-columns: 1fr; gap: 16px; }
   .lede { max-width: 20ch; }
   /* Phones: the stats sit at the foot of the stop, below the summit, so the label has room above the peak. */
-  .stats { column-gap: 24px; margin-top: auto; }
+  .period { margin-top: auto; }
+  .stats { column-gap: 24px; }
   .stats div { flex-direction: column; align-items: flex-start; gap: 0; padding: 7px 0; }
   .stats dd { font-size: 20px; }
   .summit b { display: inline; margin-right: 6px; }
@@ -342,7 +332,6 @@
   .list { max-height: 46vh; }
   .wp { justify-content: center; min-width: 44px; }
   .wp span { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); white-space: nowrap; }
-  .tools { gap: 10px; }
 }
 
 /* Short screens (landscape phones): smaller type, tighter padding, and the search bar joins the flow below the intro. */
@@ -377,7 +366,7 @@
 
 /* Dawn: the ranges are darker than the sky, so small text that can fall over them sits on light glass. */
 @media (prefers-color-scheme: light) {
-  .stats, .links span, .wp span {
+  .stats, .period, .links span, .wp span {
     border-radius: 6px;
     background: var(--glass);
     backdrop-filter: blur(12px);
@@ -386,7 +375,8 @@
   .stats { margin-left: -16px; padding: 4px 16px; border-radius: 12px; }
   .stats div:last-child, .stats div:nth-last-child(2) { border-bottom: 0; }
   .links li { text-shadow: none; }
-  .links span, .wp span { padding: 0 6px; }
+  .links span, .wp span, .period { padding: 0 6px; }
+  .period { margin-left: -6px; }
   .wp i { border-color: var(--ink); }
 }
 
