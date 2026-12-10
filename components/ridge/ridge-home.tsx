@@ -289,7 +289,8 @@ export function RidgeHome({ data }: { data: GithubData }) {
       const moving = Math.abs(a.target - a.cam) * window.innerWidth > 0.25;
       const gliding = hoverMoving();
       const drifting = !a.paused && !a.reduce;
-      if (!moving && !gliding && drifting && now - a.last < 50) {
+      // Idle frames wait for the drift's own 50 ms beat, not 50 ms after the last camera frame, so arriving never skips a step.
+      if (!moving && !gliding && drifting && now - a.tick < 50) {
         a.raf = requestAnimationFrame(frame);
         return;
       }

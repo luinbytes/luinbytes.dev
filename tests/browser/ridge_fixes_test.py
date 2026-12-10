@@ -1,5 +1,6 @@
 """Regression tests for the Ridge review fixes. Stops are addressed by index, not name."""
 
+import itertools
 import math
 import os
 import re
@@ -528,22 +529,26 @@ class RidgeFixesTests(unittest.TestCase):
     def test_drift_runs_through_arrivals(self) -> None:
         # One page pans into the stop; the other has sat on it all along. On the same stepped clock, the range drifts the
         # same in both: the pan neither holds the drift back nor makes it jump when the camera settles.
-        for origin, stop, key in (("#activity", 2, "3"), ("#projects", 3, "4")):
+        # The pan also starts off the drift's 50 ms beat (shift frames in), so a held-back tick shows on the frame it is missed.
+        for (origin, stop, key), shift in itertools.product((("#activity", 2, "3"), ("#projects", 3, "4")), (0, 3)):
+            where = f"stop {stop}, shift {shift}"
             page = self.clocked_page(viewport={"width": 1440, "height": 900}, color_scheme="dark", reduced_motion="no-preference")
             self.goto_home(page, origin)
+            page.evaluate("n => { for (let i = 0; i < n; i++) window.__frame(); }", shift)
             page.keyboard.press(key)
             panned = page.evaluate(step(READ_CANVAS), {"rest": stop, "extra": 12})
             page.close()
             settled = next(i for i, f in enumerate(panned) if f["rest"])
-            self.assertGreater(settled, 40, f"stop {stop}: no pan")
+            self.assertGreater(settled, 40, f"{where}: no pan")
             page = self.clocked_page(viewport={"width": 1440, "height": 900}, color_scheme="dark", reduced_motion="no-preference")
             self.goto_home(page, ["#", "#activity", "#projects", "#contact"][stop])
+            page.evaluate("n => { for (let i = 0; i < n; i++) window.__frame(); }", shift)
             still = page.evaluate(step(READ_CANVAS), {"count": len(panned) - 1})
             page.close()
-            # At rest both draw every 50 ms (4 frames), the panned page from the frame it settled on.
-            for i in range(settled, len(panned), 4):
-                self.assertEqual(panned[i]["canvas"], still[i]["canvas"], f"stop {stop}, {i - settled} frames after settling: the drift is out of step")
-            self.assertEqual(len({panned[i]["canvas"] for i in range(settled, len(panned), 4)}), 4, f"stop {stop}: the range is not drifting")
+            # Every frame from the one the pan settled on matches the page that never moved.
+            for i in range(settled, len(panned)):
+                self.assertEqual(panned[i]["canvas"], still[i]["canvas"], f"{where}, {i - settled} frames after settling: the drift is out of step")
+            self.assertGreaterEqual(len({f["canvas"] for f in panned[settled:]}), 4, f"{where}: the range is not drifting")
 
         # Reduced motion keeps the range still.
         page = self.clocked_page(viewport={"width": 1440, "height": 900}, color_scheme="dark", reduced_motion="reduce")
