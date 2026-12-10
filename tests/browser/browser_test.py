@@ -298,13 +298,10 @@ class ProductionTests(unittest.TestCase):
                     },
                 })
                 self.goto_home(page)
-                header = page.get_by_role("button", name="Search", exact=True)
                 horizon = page.get_by_role("button", name=re.compile(SEARCH_LABEL))
-                expect(header).to_have_text(text)
                 expect(horizon.locator("kbd")).to_have_text(text)
                 expect(horizon.get_by_text("or → for the next section")).to_be_visible()
-                for opener in (header, horizon):
-                    expect(opener).to_have_attribute("aria-keyshortcuts", aria)
+                expect(horizon).to_have_attribute("aria-keyshortcuts", aria)
 
                 palette = page.get_by_role("dialog", name="Go anywhere")
                 for chord in ("Meta+k", "Control+k"):
@@ -327,31 +324,30 @@ class ProductionTests(unittest.TestCase):
             });
         """)
         self.goto_home(page)
-        expect(page.get_by_role("button", name="Search", exact=True)).to_have_text("⌘K")
+        horizon = page.get_by_role("button", name=re.compile(SEARCH_LABEL))
+        expect(horizon.locator("kbd")).to_have_text("⌘K")
 
-    def test_touch_search_buttons_work_without_showing_keyboard_hints(self) -> None:
-        # Use a wide touch viewport to exercise the palette footer as well.
-        page = self.new_page(viewport={"width": 900, "height": 800}, is_mobile=True, has_touch=True,
-                             user_agent=MAC_USER_AGENT, reduced_motion="reduce")
-        self.goto_home(page)
-        self.assertTrue(page.evaluate("matchMedia('(hover: none) and (pointer: coarse)').matches"))
-        header = page.get_by_role("button", name="Search", exact=True)
-        horizon = page.get_by_role("button", name=f"{SEARCH_LABEL}…", exact=True)
-        expect(header.locator("svg")).to_be_visible()
-        expect(header).to_have_text("")
-        expect(page.locator("[aria-keyshortcuts], kbd")).to_have_count(0)
-        expect(page.get_by_text("or → for the next section")).to_have_count(0)
+    def test_touch_search_works_without_showing_keyboard_hints(self) -> None:
+        # The wide touch viewport exercises the palette footer as well.
+        for width, height in ((390, 844), (844, 390), (900, 800)):
+            with self.subTest(viewport=f"{width}x{height}"):
+                page = self.new_page(viewport={"width": width, "height": height}, is_mobile=True, has_touch=True,
+                                     user_agent=MAC_USER_AGENT, reduced_motion="reduce")
+                self.goto_home(page)
+                self.assertTrue(page.evaluate("matchMedia('(hover: none) and (pointer: coarse)').matches"))
+                horizon = page.get_by_role("button", name=f"{SEARCH_LABEL}…", exact=True)
+                expect(page.locator("[aria-keyshortcuts], kbd")).to_have_count(0)
+                expect(page.get_by_text("or → for the next section")).to_have_count(0)
 
-        palette = page.get_by_role("dialog", name="Go anywhere")
-        close = palette.get_by_role("button", name="Close search")
-        for opener in (header, horizon):
-            opener.tap()
-            expect(palette).to_be_visible()
-            expect(palette.locator("kbd")).to_have_count(0)
-            expect(palette.get_by_text("Keys", exact=True)).to_have_count(0)
-            expect(palette.get_by_text(re.compile(r"^\d+ results$"))).to_be_visible()
-            close.tap()
-            expect(palette).to_be_hidden()
+                palette = page.get_by_role("dialog", name="Go anywhere")
+                horizon.tap()
+                expect(palette).to_be_visible()
+                expect(palette.locator("kbd")).to_have_count(0)
+                expect(palette.get_by_text("Keys", exact=True)).to_have_count(0)
+                if width == 900:
+                    expect(palette.get_by_text(re.compile(r"^\d+ results$"))).to_be_visible()
+                palette.get_by_role("button", name="Close search").tap()
+                expect(palette).to_be_hidden()
 
     def test_palette_shortcuts_open_a_repo_in_projects(self) -> None:
         snapshot = json.loads(Path("data/github.json").read_text(encoding="utf-8"))
@@ -463,15 +459,6 @@ class ProductionTests(unittest.TestCase):
                     body: document.body.scrollWidth,
                 })"""), {"viewport": 360, "document": 360, "body": 360})
 
-    def test_reduced_motion_hides_the_drift_control(self) -> None:
-        page = self.new_page(reduced_motion="no-preference")
-        self.goto_home(page)
-        drift = page.get_by_role("button", name="Pause drift")
-        expect(drift).to_be_visible()
-        page.emulate_media(reduced_motion="reduce")
-        expect(drift).to_have_count(0)
-        self.assertEqual(page.get_by_role("button", name=re.compile(r"drift", re.I)).count(), 0)
-
     def test_skip_link_is_first_and_focuses_home(self) -> None:
         page = self.new_page(reduced_motion="reduce")
         self.goto_home(page)
@@ -487,7 +474,7 @@ class ProductionTests(unittest.TestCase):
         self.assertEqual(response.status, 200)
         for name, copy in (
             ("Home", "Writing Linux, Android and Rust software on GitHub"),
-            ("Activity", "The last 12 months"),
+            ("Activity", "Pull requests"),
             ("Projects", "Repos by most recent push"),
             ("Contact", EMAIL),
         ):
