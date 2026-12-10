@@ -102,7 +102,6 @@
   overscroll-behavior: contain;
   scroll-padding: calc(env(safe-area-inset-top, 0px) + 64px) 0 calc(env(safe-area-inset-bottom, 0px) + 84px);
   pointer-events: none;
-  will-change: transform, opacity;
 }
 .stop:not([inert]) { pointer-events: auto; }
 
@@ -237,6 +236,8 @@
 
 .summit {
   position: fixed;
+  top: 0;
+  left: 0;
   z-index: 3;
   color: var(--ink);
   font-size: 14px;
@@ -254,7 +255,8 @@
   opacity: .6;
   content: "";
 }
-.summit[data-flip="true"] { text-align: right; transform: translateX(-100%); }
+/* The script folds translateX(-100%) into the label's transform when it flips. */
+.summit[data-flip="true"] { text-align: right; }
 .summit[data-flip="true"]::after { right: 0; left: auto; }
 .summit b { display: block; font-size: 20px; font-variant-numeric: tabular-nums; }
 .summit span { white-space: nowrap; }
