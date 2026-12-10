@@ -65,7 +65,11 @@ export function RidgeHome({ data }: { data: GithubData }) {
   const shortcut = useKeyboardHints();
 
   const [stop, setStop] = useState<StopIndex>(0);
-  const [paletteOpen, setPaletteOpen] = useState(false);
+  const [paletteQuery, setPaletteQuery] = useState<string | null>(null);
+  const paletteOpen = paletteQuery !== null;
+  const setPaletteOpen = useCallback((open: boolean) => {
+    setPaletteQuery((query) => open ? (query ?? "") : null);
+  }, []);
   const [openRepo, setOpenRepo] = useState<string | null>(null);
   // The prerender and first render use the snapshot; GitHub's live list replaces it after mount.
   const [repos, setRepos] = useState(data.repos);
@@ -305,10 +309,25 @@ export function RidgeHome({ data }: { data: GithubData }) {
     const onKey = (e: KeyboardEvent) => {
       if ((e.metaKey || e.ctrlKey) && !e.altKey && e.key.toLowerCase() === "k") {
         e.preventDefault();
-        setPaletteOpen((open) => !open);
+        setPaletteQuery((query) => query === null ? "" : null);
         return;
       }
-      if (paletteOpenRef.current || e.defaultPrevented || e.metaKey || e.ctrlKey || e.altKey) return;
+      if (e.defaultPrevented || e.metaKey || e.ctrlKey || e.altKey) return;
+      if (paletteOpenRef.current) {
+        // The mounted dialog handles its own keys before they reach this listener.
+        if (e.isComposing) return;
+        if (e.key === "Escape") {
+          e.preventDefault();
+          setPaletteOpen(false);
+        } else if (e.key.length === 1 || e.key === "Backspace") {
+          e.preventDefault();
+          setPaletteQuery((query) => {
+            if (query === null) return null;
+            return e.key === "Backspace" ? query.slice(0, -1) : query + e.key;
+          });
+        }
+        return;
+      }
       if ((e.target as Element | null)?.closest?.("input, textarea, select, [contenteditable]")) return;
       if (e.key === "ArrowRight" || e.key === "]") go(a.target + 1);
       else if (e.key === "ArrowLeft" || e.key === "[") go(a.target - 1);
@@ -357,14 +376,14 @@ export function RidgeHome({ data }: { data: GithubData }) {
       if (!tip) return;
       tip.children[0].textContent = `Week of ${weekLabel(data.calendar.start, wi)}`;
       tip.children[1].textContent = contributions(weeks[wi]);
-      tip.style.left = `${Math.min(window.innerWidth - 190, x + 14)}px`;
+      tip.style.left = `${Math.min(vw - 190, x + 14)}px`;
       tip.style.top = `${y - 64}px`;
       tip.style.opacity = "1";
     };
     showWeekRef.current = (wi) => {
       if (!renderer || Math.abs(a.cam - 1) > 0.15) return;
       const c = renderer.crest(wi, a.cam);
-      showTip(wi, c.x * window.innerWidth, c.y * window.innerHeight);
+      showTip(wi, c.x * vw, c.y * vh);
     };
     const onPointer = (e: PointerEvent) => {
       if (!tip || !renderer) return;
@@ -372,8 +391,8 @@ export function RidgeHome({ data }: { data: GithubData }) {
       if (e.pointerType === "touch" && e.type === "pointermove") return;
       if (Math.abs(a.cam - 1) > 0.15) return hideTip();
       if ((e.target as Element | null)?.closest?.("a, button, h2, p, dl, header, nav, dialog")) return hideTip();
-      const u = renderer.ridgeU(e.clientX / window.innerWidth, a.cam);
-      if (u < 0 || u > 1 || e.clientY < window.innerHeight * 0.45) return hideTip();
+      const u = renderer.ridgeU(e.clientX / vw, a.cam);
+      if (u < 0 || u > 1 || e.clientY < vh * 0.45) return hideTip();
       const wi = Math.round(u * (weeks.length - 1));
       if (e.type === "pointerdown") {
         weekRef.current = wi;
@@ -429,7 +448,7 @@ export function RidgeHome({ data }: { data: GithubData }) {
       window.removeEventListener("pointerdown", onPointer);
       document.removeEventListener("visibilitychange", onVisibility);
     };
-  }, [data.calendar.start, go, weeks]);
+  }, [data.calendar.start, go, setPaletteOpen, weeks]);
 
   // Media and drift settings feed the loop without restarting it.
   useEffect(() => {
@@ -615,7 +634,7 @@ export function RidgeHome({ data }: { data: GithubData }) {
         ))}
       </nav>
 
-      <CommandPalette open={paletteOpen} onOpenChange={setPaletteOpen} data={liveData} onGoStop={go} onOpenRepo={openRepoByName} />
+      <CommandPalette open={paletteOpen} initialQuery={paletteQuery ?? ""} onOpenChange={setPaletteOpen} data={liveData} onGoStop={go} onOpenRepo={openRepoByName} />
     </div>
   );
 }

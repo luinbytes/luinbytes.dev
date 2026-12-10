@@ -1,3 +1,4 @@
+import "./globals.css";
 import { hydrateRoot } from "react-dom/client";
 import { App } from "./app";
 import Home from "./page";
