@@ -16,7 +16,8 @@ concurrency:
 
 jobs:
   # Deploy gate: audit, lint and unit tests here, the build in `build`. The browser suite
-  # runs only on PRs (checks.yml); a direct push to master deploys without it.
+  # also runs on PRs (checks.yml); on master pushes it runs in the separate `browser`
+  # job below, in parallel, so the push keeps its coverage without gating the deploy.
   verify:
     runs-on: ubuntu-latest
     timeout-minutes: 10
@@ -33,6 +34,31 @@ jobs:
       - run: npm audit --audit-level=high
       - run: npm run lint
       - run: npm run test:unit
+
+  # Full browser suite on every master push (WORKFLOW.md section 5). Deliberately not
+  # a dependency of `build` or `deploy`: the deploy stays fast, and a failure here
+  # surfaces on the run without holding the site back.
+  browser:
+    if: github.ref == 'refs/heads/master'
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+        with:
+          ref: ${{ github.sha }}
+          persist-credentials: false
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4
+        with:
+          node-version: "22"
+          cache: npm
+      - run: npm ci
+      - name: Install browser test dependencies
+        run: |
+          python3 -m venv .venv
+          .venv/bin/python -m pip install -r requirements-test.txt
+          .venv/bin/python -m playwright install --with-deps chromium
+      - name: Check production pages
+        run: PATH="$PWD/.venv/bin:$PATH" npm run test:e2e
 
   refresh:
     if: github.ref == 'refs/heads/master'
