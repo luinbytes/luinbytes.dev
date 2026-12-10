@@ -78,17 +78,18 @@ snapshot silently.
 
 Pushes to `master`, manual runs, and the daily schedule deploy the static export
 through GitHub Pages.
-Before the artifact build, deployment calls `.github/workflows/checks.yml`, the
-same dependency audit, lint, unit tests, and production browser suite used by
-pull requests. A failed or cancelled verification prevents the artifact build
-and deployment.
+Before the artifact build, deployment runs the dependency audit, lint, and unit
+tests, and the build job runs the production build. The production browser
+suite runs in `.github/workflows/checks.yml` on pull requests into `master` or
+`nightly`, and on pushes to `master` it also runs in the Deploy workflow as its
+own job, in parallel with the rest of the pipeline. Deployment depends on both
+the build and that browser job, so a failed or cancelled verification or
+browser suite prevents deployment.
 
 Verification and artifact build both check out the event's immutable
-`github.sha`, including when a branch advances during a run. The local reusable
-workflow reference selects the checks from the caller's commit. Pull requests
+`github.sha`, including when a branch advances during a run. Pull requests
 verify their synthetic merge commit; deployment verifies the commit for its
-push, manual run, or scheduled run. This gate does not rely on branch protection
-or an earlier PR result. See [GitHub's reusable workflow rules](https://docs.github.com/en/actions/how-tos/reuse-automations/reuse-workflows).
+push, manual run, or scheduled run, independent of any earlier PR result.
 
 Successful local checks do not establish a successful Actions run. Runner
 availability, billing, and the Pages environment can still prevent deployment.

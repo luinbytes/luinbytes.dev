@@ -13,8 +13,8 @@
     "lint": "eslint",
     "data:github": "node scripts/fetch-github-data.mjs",
     "test:e2e:setup": "python3 -m pip install -r requirements-test.txt && python3 -m playwright install chromium",
-    "test:e2e": "npm run build && node --test tests/tooling/picomatch.test.mjs && python3 -m unittest discover -s tests/browser -p '*_test.py' -v",
-    "test:unit": "node --test tests/github-data.test.mts tests/ridge-math.test.mts tests/palette-search.test.mts tests/ridge-copy.test.mts"
+    "test:e2e": "npm run build && python3 -m unittest discover -s tests/browser -p '*_test.py' -v",
+    "test:unit": "node --test tests/github-data.test.mts tests/ridge-math.test.mts tests/palette-search.test.mts tests/ridge-copy.test.mts tests/tooling/picomatch.test.mjs"
   },
   "dependencies": {
     "@fontsource-variable/mona-sans": "5.3.0",
