@@ -103,12 +103,16 @@ test("summit sits on the drawn crest when the biggest week is at the year's edge
     assert.ok(Math.abs(s.x - weekX(createRidgeShape(weeks), 52, cam)) < 1e-12, "summit x is its week");
     const drawn = prototypeFrontTop(weeks, 1024, 640, s.x * W, cam, t);
     assert.ok(Math.abs(s.y - drawn) < 1e-12, `cam ${cam} t ${t}: summit ${s.y} vs drawn ${drawn}`);
-    // Within a canvas row (1/160 of 640) of the drawn top in the column it falls in or the next one.
-    const near = Math.min(...[0, 1].map((k) => Math.abs(s.y - prototypeFrontTop(weeks, 1024, 640, Math.floor(s.x * W) + k, cam, t))));
-    assert.ok(near < 1 / 160, `cam ${cam} t ${t}: summit ${s.y} is ${near} from the drawn crest`);
+    // The leader (1 CSS px either side of x, as the label flips) reaches the first front-range row drawn in the very column it crosses.
+    for (const px of [s.x * 1024 + 0.5, s.x * 1024 - 0.5]) {
+      const row = Math.floor(prototypeFrontTop(weeks, 1024, 640, Math.floor(px / 4), cam, t) * 160) + 1;
+      assert.equal(r.frontRow(px / 1024), row / 160, `cam ${cam} t ${t}: leader at ${px}px`);
+    }
     // The unblended curve would have put the leader elsewhere.
     assert.ok(Math.abs(ridgeTop(createRidgeShape(weeks).level(1)) - drawn) > 1e-3);
   }
+  assert.equal(r.frontRow(-0.001), null);
+  assert.equal(r.frontRow(1), null);
   // Fitting below a line uses the same blended height.
   r.draw({ cam: 1, t: 31.2, scheme: "dark" });
   r.fitSummitBelow(0.6);

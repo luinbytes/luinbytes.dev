@@ -63,22 +63,43 @@ COUNT_DRAWS = """(() => {
   window.__draws = 0;
   CanvasRenderingContext2D.prototype.putImageData = function (...args) { window.__draws++; return put.apply(this, args); };
 })();"""
-# Records the summit label's box and the camera (from Activity's stop transform) now and on every frame after,
-# until stop `rest` comes to rest (its opacity is exactly 1 only there) or 300 frames pass.
-SAMPLE_SUMMIT = """(rest) => {
+# A stepped animation clock for frame-by-frame checks: requestAnimationFrame callbacks and performance.now only advance when
+# the test runs a frame (window.__frame), 12.5 ms at a time, so the 50 ms drift step lands on every 4th frame and no check
+# depends on the host's frame rate or on dropped frames.
+STEPPED_CLOCK = """(() => {
+  let now = 0, id = 0, queue = new Map();
+  window.requestAnimationFrame = (cb) => { queue.set(++id, cb); return id; };
+  window.cancelAnimationFrame = (i) => { queue.delete(i); };
+  performance.now = () => now;
+  window.__frame = () => {
+    now += 12.5;
+    const run = queue;
+    queue = new Map();
+    for (const cb of run.values()) cb(now);
+  };
+})();"""
+# Runs frames on the stepped clock until stop `rest` comes to rest (its opacity is exactly 1 only there) and `extra` more,
+# or `count` frames, recording the reader before the first and after each. Waits for the fonts first: they refit the range.
+def step(read: str) -> str:
+    return """async ({ rest, extra = 0, count, args }) => {
+  await document.fonts.ready;
+  const fn = """ + read + """;
+  const resting = () => rest !== undefined && document.querySelector(`main section[data-stop="${rest}"]`).style.opacity === '1';
+  const samples = [{ ...fn(args), rest: resting() }];
+  let left = extra;
+  while (samples.length <= 600 && (count !== undefined ? samples.length <= count : !resting() || left-- > 0)) {
+    window.__frame();
+    samples.push({ ...fn(args), rest: resting() });
+  }
+  return samples;
+}"""
+# The summit label's box, and the camera (from Activity's stop transform).
+READ_SUMMIT = """() => {
   const label = document.querySelector('[data-home] > [aria-hidden="true"]:has(> b)');
+  const box = label.getBoundingClientRect();
   const ridge = document.querySelector('main section[data-stop="1"]');
-  const samples = [];
-  window.__summit = new Promise((resolve) => {
-    const tick = () => {
-      const box = label.getBoundingClientRect();
-      samples.push({ cam: 1 - parseFloat(ridge.style.transform.slice('translateX('.length)) / 38, x: box.left, y: box.top,
-        opacity: Number(label.style.opacity), flip: label.dataset.flip });
-      if (document.querySelector(`main section[data-stop="${rest}"]`).style.opacity === '1' || samples.length >= 300) resolve(samples);
-      else requestAnimationFrame(tick);
-    };
-    tick();
-  });
+  return { cam: 1 - parseFloat(ridge.style.transform.slice('translateX('.length)) / 38, x: box.left, y: box.top,
+    opacity: Number(label.style.opacity), flip: label.dataset.flip };
 }"""
 # The drift clock lives only in the page's animation state (a React ref), so read it through the home element's fiber.
 # Records it and the camera now and on every frame after, until stop `rest` comes to rest and 10 more frames pass.
@@ -103,6 +124,49 @@ SAMPLE_DRIFT = """(rest) => {
     };
     tick(performance.now());
   });
+}"""
+# Where the summit's leader ends against the range as drawn in the canvas column it crosses. The first front-range row is
+# found from the pixels: the row from which the column is exactly the front range's own colours (its layer hazed towards its
+# crest, through the 8 x 8 Bayer dither and 20-step posterising) for 8 rows running, allowing one channel a step off where
+# the crest's height within its row tips the rounding. The sky and the far ranges never posterise to those colours.
+LEADER_ON_RANGE = """(scheme) => {
+  const P = scheme === 'dark'
+    ? { l: [0x17, 0x0c, 0x3a], h: [0x8a, 0x3a, 0x80], bg: [0x09, 0x01, 0x22] }
+    : { l: [0x6c, 0x4a, 0x7c], h: [0xf1, 0xbc, 0xb8], bg: [0xea, 0xdc, 0xea] };
+  const BAYER = [0, 32, 8, 40, 2, 34, 10, 42, 48, 16, 56, 24, 50, 18, 58, 26, 12, 44, 4, 36, 14, 46, 6, 38, 60, 28, 52, 20, 62, 30, 54, 22,
+    3, 35, 11, 43, 1, 33, 9, 41, 51, 19, 59, 27, 49, 17, 57, 25, 15, 47, 7, 39, 13, 45, 5, 37, 63, 31, 55, 23, 61, 29, 53, 21];
+  const clamp01 = (v) => Math.min(1, Math.max(0, v));
+  const label = document.querySelector('[data-home] > [aria-hidden="true"]:has(> b)');
+  const canvas = document.querySelector('canvas');
+  const W = canvas.width, H = canvas.height;
+  const box = label.getBoundingClientRect();
+  const x = label.dataset.flip === 'true' ? box.right - 0.5 : box.left + 0.5;
+  const column = Math.floor((x / innerWidth) * W);
+  const opacity = Number(label.style.opacity);
+  if (column < 0 || column >= W) return { opacity, column: null };
+  const d = canvas.getContext('2d').getImageData(column, 0, 1, H).data;
+  // Channels off by one posterising step (or more: Infinity) at row y, for a crest at `top`.
+  const off = (y, top) => {
+    const ty = y / H, a = clamp01(0.32 * (1 - (ty - top) * 4)), mix = clamp01((ty - 0.74) * 2);
+    const th = BAYER[(y & 7) * 8 + (column & 7)] / 64 - 0.5;
+    let n = 0;
+    for (let k = 0; k < 3; k++) {
+      const l = P.l[k] + (P.h[k] - P.l[k]) * a;
+      const diff = Math.abs(d[y * 4 + k] - Math.min(255, Math.max(0, Math.round((l + (P.bg[k] - l) * mix + th * 34) / 20) * 20)));
+      n += diff === 0 ? 0 : diff === 20 ? 1 : Infinity;
+    }
+    return n;
+  };
+  let row = null;
+  for (let r = 1; r < H - 8 && row === null; r++) {
+    for (let f = 0; f < 1 && row === null; f += 1 / 32) {
+      let n = 0;
+      for (let y = r; y < r + 8 && n <= 1; y++) n += off(y, (r - 1 + f) / H);
+      if (n <= 1) row = r;
+    }
+  }
+  const end = box.bottom + parseFloat(getComputedStyle(label, '::after').height);
+  return { opacity, column, row, end, rowTop: row === null ? null : (row * innerHeight) / H, rowH: innerHeight / H };
 }"""
 NEXT_FRAME = "() => new Promise((resolve) => requestAnimationFrame(() => requestAnimationFrame(resolve)))"
 # A y on the range (the topmost element, so a pointer there names a week) in screen column `x`, if any.
@@ -232,6 +296,11 @@ class RidgeFixesTests(unittest.TestCase):
         stub_github_api(page)
         return page
 
+    def clocked_page(self, **options) -> Page:
+        page = self.new_page(**options)
+        page.add_init_script(STEPPED_CLOCK)
+        return page
+
     def goto_home(self, page: Page, fragment: str = "") -> None:
         response = page.goto(f"{self.base_url}/{fragment}")
         self.assertEqual(response.status, 200)
@@ -304,7 +373,7 @@ class RidgeFixesTests(unittest.TestCase):
             summit = page.evaluate("""() => {
               const el = document.querySelector('[data-home] > [aria-hidden="true"]:has(> b)');
               const at = new DOMMatrix(el.style.transform);
-              return { x: at.m41, y: at.m42 + el.offsetHeight + parseFloat(getComputedStyle(el, '::after').height) - 4 };
+              return { x: at.m41, y: at.m42 + el.offsetHeight + parseFloat(getComputedStyle(el).getPropertyValue('--leader')) - 4 };
             }""")
             self.assertAlmostEqual(summit["y"] / 900, front_top(summit["x"] / 1440, 1.6), delta=0.5 / 900)
 
@@ -400,18 +469,14 @@ class RidgeFixesTests(unittest.TestCase):
         self.assertIsNone(self.marker(page))
 
     def test_summit_label_rides_the_range_into_and_out_of_activity(self) -> None:
-        page = self.new_page(viewport={"width": 1440, "height": 900}, color_scheme="dark", reduced_motion="no-preference")
+        page = self.clocked_page(viewport={"width": 1440, "height": 900}, color_scheme="dark", reduced_motion="no-preference")
         self.goto_home(page)
-        self.settle(page, 0)
 
         def ride(key: str, rest: int) -> list[dict]:
-            page.evaluate(SAMPLE_SUMMIT, rest)
             page.keyboard.press(key)
-            frames = page.evaluate("window.__summit")
+            frames = page.evaluate(step(READ_SUMMIT), {"rest": rest})
             self.assertEqual(frames[-1]["cam"], rest, "camera never came to rest")
-            # From the last frame before the key took effect.
-            start = next(i for i, f in enumerate(frames) if f["cam"] != frames[0]["cam"])
-            return frames[start - 1:]
+            return frames
 
         runs = {"in from Home": ride("2", 1)}
         at_rest = runs["in from Home"][-1]
@@ -427,9 +492,11 @@ class RidgeFixesTests(unittest.TestCase):
             self.assertLess(max(map(abs, off)), 0.5, f"{name}: label left the range by {max(off, key=abs):.2f}px")
             xs = [f["x"] for f in shown]
             self.assertIn(xs, (sorted(xs), sorted(xs, reverse=True)), f"{name}: label reversed")
-            dx = [b - a for a, b in zip(xs, xs[1:])]
+            # Equal 12.5 ms frames: an eased pan only ever slows (the first frame after the key counts 16.7 ms).
+            # The camera settles once under a quarter pixel from its stop.
+            dx = [abs(b - a) for a, b in zip(xs, xs[1:])]
             for i in range(1, len(dx)):
-                self.assertLessEqual(abs(dx[i]), abs(dx[i - 1]) * 1.5 + 1, f"{name}: label jumped {dx[i]:.2f}px after {dx[i - 1]:.2f}px")
+                self.assertTrue(dx[i] <= dx[i - 1] + 0.01 or dx[i] < 0.25, f"{name}: label jumped {dx[i]:.2f}px after {dx[i - 1]:.2f}px")
             # The biggest week sits near the year's end, where 17% of the crest is the drifting range: one 50 ms drift step
             # moves it (and the label) under 2.3px. Reading the crest a column off sawed it 5-10px a frame.
             dy = [abs(b["y"] - a["y"]) for a, b in zip(shown, shown[1:])]
@@ -439,13 +506,40 @@ class RidgeFixesTests(unittest.TestCase):
         self.assertLess(abs(arrive[-1] - arrive[-2]), 0.5, "label snapped into place")
 
         # Reduced motion: the label only ever shows at rest.
-        page = self.new_page(viewport={"width": 1440, "height": 900}, color_scheme="dark", reduced_motion="reduce")
+        page = self.clocked_page(viewport={"width": 1440, "height": 900}, color_scheme="dark", reduced_motion="reduce")
         self.goto_home(page)
-        page.evaluate(SAMPLE_SUMMIT, 1)
         page.keyboard.press("2")
-        shown = [f for f in page.evaluate("window.__summit") if f["opacity"] > 0]
+        shown = [f for f in page.evaluate(step(READ_SUMMIT), {"rest": 1, "extra": 3}) if f["opacity"] > 0]
         self.assertTrue(shown, "label never showed")
         self.assertEqual({(f["x"], f["y"], f["opacity"]) for f in shown}, {(at_rest["x"], shown[0]["y"], 1)}, "label moved under reduced motion")
+
+    def test_summit_leader_reaches_the_drawn_range(self) -> None:
+        for (width, height) in ((390, 844), (1440, 900)):
+            for scheme in ("dark", "light"):
+                where = f"{width}x{height} {scheme}"
+
+                def assert_touches(s: dict, when: str) -> None:
+                    self.assertIsNotNone(s["row"], f"{where} {when}: no front range found in column {s['column']}")
+                    # Ends inside the first drawn row of its column, to within a CSS half pixel.
+                    self.assertTrue(s["rowTop"] - 0.5 <= s["end"] <= s["rowTop"] + s["rowH"] + 0.5,
+                                    f"{where} {when}: leader ends at {s['end']:.2f}, range drawn from {s['rowTop']:.2f} in column {s['column']}")
+
+                page = self.clocked_page(viewport={"width": width, "height": height}, color_scheme=scheme, reduced_motion="reduce")
+                self.goto_home(page, "#activity")
+                (at_rest,) = page.evaluate(step(LEADER_ON_RANGE), {"count": 0, "args": scheme})
+                self.assertEqual(at_rest["opacity"], 1)
+                assert_touches(at_rest, "at rest")
+                page.close()
+
+                page = self.clocked_page(viewport={"width": width, "height": height}, color_scheme=scheme, reduced_motion="no-preference")
+                self.goto_home(page, "#projects")
+                page.keyboard.press("2")
+                frames = page.evaluate(step(LEADER_ON_RANGE), {"rest": 1, "args": scheme})
+                shown = [s for s in frames if s["opacity"] > 0 and s["column"] is not None]
+                self.assertGreater(len(shown), 10, where)
+                for s in shown:
+                    assert_touches(s, f"at opacity {s['opacity']:.3f}")
+                page.close()
 
     def test_drift_runs_through_arrivals(self) -> None:
         page = self.new_page(viewport={"width": 1440, "height": 900}, color_scheme="dark", reduced_motion="no-preference")

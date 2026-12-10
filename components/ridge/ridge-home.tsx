@@ -166,7 +166,7 @@ export function RidgeHome({ data }: { data: GithubData }) {
     }
     const stops = stopRefs.current;
     // Summit label size and leader length, measured on resize so place() never forces layout.
-    let label = { w: 0, h: 0, leader: 0 };
+    let label = { w: 0, h: 0, leader: 0, flip: false };
 
     // The label and its leader stand above the biggest week's peak. Where they would cross the Activity copy
     // (phones, or a peak under the text), lower the range until the peak clears every block above it.
@@ -174,14 +174,14 @@ export function RidgeHome({ data }: { data: GithubData }) {
       const el = summitRef.current;
       const ridge = stops[1];
       if (!renderer || !el || !ridge) return;
-      label = { w: el.offsetWidth, h: el.offsetHeight, leader: parseFloat(getComputedStyle(el, "::after").height) || 0 };
+      label = { w: el.offsetWidth, h: el.offsetHeight, leader: parseFloat(getComputedStyle(el).getPropertyValue("--leader")) || 0, flip: false };
       renderer.fitSummitBelow(0);
       const s = renderer.summit(1);
       const x = s.x * window.innerWidth;
       // Which side the label stands on is fixed by where it rests, so it never flips (and jumps its width) mid-pan.
-      const flip = x + label.w > window.innerWidth - 16;
-      el.dataset.flip = String(flip);
-      const left = flip ? x - label.w : x;
+      label.flip = x + label.w > window.innerWidth - 16;
+      el.dataset.flip = String(label.flip);
+      const left = label.flip ? x - label.w : x;
       const right = left + label.w;
       const gap = 8;
       let peak = s.y * window.innerHeight;
@@ -265,9 +265,15 @@ export function RidgeHome({ data }: { data: GithubData }) {
       if (summit && renderer) {
         const s = renderer.summit(cam);
         summit.style.opacity = String(clamp01(1 - Math.abs(cam - 1) * 2.5));
-        // The exact crest, placed with a transform: it rides the camera with the range instead of stepping a pixel column
-        // at a time (and bobbing along the slope between steps). The leader ends a few pixels into the crest.
-        summit.style.transform = `translate(${s.x * window.innerWidth}px, ${s.y * window.innerHeight - label.h - label.leader + 4}px)`;
+        // The text stands on the exact crest, placed with a transform: it rides the camera with the range instead of stepping
+        // a pixel column at a time (and bobbing along the slope between steps).
+        const x = s.x * window.innerWidth;
+        const top = s.y * window.innerHeight - label.h - label.leader + 4;
+        summit.style.transform = `translate(${x}px, ${top}px)`;
+        // The 1px leader reaches the range as drawn in the column it crosses, ending a few pixels into its first row.
+        const row = renderer.frontRow((x + (label.flip ? -0.5 : 0.5)) / window.innerWidth);
+        const lead = row === null ? label.leader : Math.max(0, row * window.innerHeight + 4 - top - label.h);
+        summit.style.setProperty("--lead", `${lead}px`);
       }
     };
     const draw = () => {

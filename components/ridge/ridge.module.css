@@ -248,6 +248,7 @@
 
 /* Placed (transform) every frame from the summit's crest; only its fade is a transition. */
 .summit {
+  --leader: 28px;
   position: fixed;
   top: 0;
   left: 0;
@@ -263,7 +264,8 @@
   top: 100%;
   left: 0;
   width: 1px;
-  height: 28px;
+  /* Set every frame to reach the drawn range; --leader is its resting length. */
+  height: var(--lead, var(--leader));
   background: var(--ink);
   opacity: .6;
   content: "";
@@ -332,7 +334,7 @@
   .stats div { flex-direction: column; align-items: flex-start; gap: 0; padding: 7px 0; }
   .stats dd { font-size: 20px; }
   .summit b { display: inline; margin-right: 6px; }
-  .summit::after { height: 20px; }
+  .summit { --leader: 20px; }
   .hint { display: none; }
   .stop {
     padding-top: calc(env(safe-area-inset-top, 0px) + 76px);

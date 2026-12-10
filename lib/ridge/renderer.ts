@@ -39,6 +39,8 @@ export interface RidgeRenderer {
   crestAt(u: number, cam: number, exact?: boolean): { x: number; y: number };
   /** Lowers the front range so the summit sits at or below viewport fraction `minY` (0 restores the full height). */
   fitSummitBelow(minY: number): void;
+  /** The top (viewport fraction) of the first front-range pixel row in the column at screen fraction `fx`, as last drawn; null off the canvas. */
+  frontRow(fx: number): number | null;
 }
 
 // Per range, back to front: parallax factor, base height, noise amplitude, haze strength.
@@ -207,6 +209,11 @@ export function createRidgeRenderer(canvas: HTMLCanvasElement, { weeks }: { week
     fitSummitBelow: (minY: number) => {
       const x = yearX(peakU, 1);
       rise = riseForSummitBelow(shape, minY, peakU, rough(2, x, 1, lastT), ridgeBlend(peakU));
+    },
+    frontRow: (fx: number) => {
+      const c = Math.floor(fx * W);
+      // draw() paints the front range where y / H > top: from the row after the top's.
+      return img && c >= 0 && c < W ? (Math.floor(tops[2 * W + c] * H) + 1) / H : null;
     },
   };
 }
