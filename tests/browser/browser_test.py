@@ -199,7 +199,7 @@ class ProductionTests(unittest.TestCase):
         self.assertTrue(page.evaluate("""async () => {
             await document.fonts.ready;
             return [...document.fonts].some(font =>
-                font.family === 'Mona Sans Variable' && font.status === 'loaded');
+                font.family === 'Luin Sans' && font.status === 'loaded');
         }"""))
         # Walk every stop and the palette after the live repo swap, so runtime styling runs under the policy.
         expect(page.locator("[data-repos='live']")).to_have_count(1)
@@ -351,8 +351,14 @@ class ProductionTests(unittest.TestCase):
         for shortcut in ("Meta+k", "Control+k"):
             with self.subTest(shortcut=shortcut):
                 page = self.new_page(reduced_motion="reduce")
+                dialog_chunk = re.compile(r"/assets/command-palette-dialog-[^/]+\.js$")
+                dialog_requests = []
+                page.on("request", lambda request: dialog_requests.append(request.url)
+                        if dialog_chunk.search(request.url) else None)
                 self.goto_home(page)
-                page.keyboard.press(shortcut)
+                self.assertEqual(dialog_requests, [])
+                with page.expect_request(dialog_chunk):
+                    page.keyboard.press(shortcut)
                 palette = page.get_by_role("dialog", name="Go anywhere")
                 expect(palette).to_be_visible()
                 search = palette.get_by_role("combobox", name=SEARCH_LABEL)
@@ -369,6 +375,13 @@ class ProductionTests(unittest.TestCase):
                 link = page.get_by_role("link", name="View on GitHub")
                 expect(link).to_be_visible()
                 expect(link).to_have_attribute("href", expected_repo["url"])
+
+    def test_plain_pages_ship_no_scripts(self) -> None:
+        for path in ("/privacy", "/missing"):
+            with self.subTest(path=path):
+                page = self.new_page()
+                page.goto(f"{self.base_url}{path}")
+                expect(page.locator("script, link[rel=modulepreload]")).to_have_count(0)
 
     def test_contact_shows_links(self) -> None:
         page = self.new_page(reduced_motion="reduce")
