@@ -7,12 +7,15 @@ import {
   MIN_RISE,
   RIDGE_BASELINE,
   createRidgeShape,
+  easeTowards,
   hexToRgb,
   noise,
   ridgeTop,
   ridgeU,
+  smoothDamp,
   sunHeight,
   weekX,
+  yearX,
   type Rgb,
 } from "../lib/ridge/math.ts";
 import { createRidgeRenderer } from "../lib/ridge/index.ts";
@@ -273,4 +276,155 @@ test("hexToRgb and Bayer thresholds", () => {
   assert.deepEqual(hexToRgb("#090122"), [9, 1, 34]);
   assert.equal(BAYER.length, 64);
   assert.ok(Math.min(...BAYER) === -0.5 && Math.max(...BAYER) < 0.5);
+});
+
+test("smoothDamp glides to the target without overshoot or reversal at any frame rate", () => {
+  for (const dt of [4, 16.7, 34]) {
+    let [x, v] = [0, 0];
+    let prev = x;
+    let frames = 0;
+    while (x !== 1 && frames < 1000) {
+      [x, v] = smoothDamp(x, 1, v, 100, dt, 1e-4);
+      assert.ok(x >= prev, `dt ${dt}: reversed from ${prev} to ${x}`);
+      assert.ok(x <= 1, `dt ${dt}: overshot to ${x}`);
+      prev = x;
+      frames++;
+    }
+    assert.equal(x, 1, `dt ${dt}: arrived`);
+    assert.ok(frames * dt < 1000, `dt ${dt}: took ${frames * dt} ms`);
+  }
+  // It eases in: the first step is a small part of the way, not a jump.
+  assert.ok(smoothDamp(0, 1, 0, 100, 16.7)[0] < 0.1);
+  // A retarget mid-glide in the same direction carries on without passing the new target.
+  let [x, v] = [0, 0];
+  for (let i = 0; i < 5; i++) [x, v] = smoothDamp(x, 1, v, 100, 16.7);
+  const near = x + 0.01;
+  [x, v] = smoothDamp(x, near, v, 100, 16.7);
+  assert.ok(x <= near);
+  // Degenerate inputs stay put or settle.
+  assert.deepEqual(smoothDamp(0.5, 0.5, 3, 100, 16.7), [0.5, 0]);
+  assert.deepEqual(smoothDamp(0.2, 0.5, 0, 0, 16.7), [0.5, 0]);
+  assert.deepEqual(smoothDamp(0.2, 0.5, 1, 100, 0), [0.2, 1]);
+  assert.deepEqual(smoothDamp(0.49995, 0.5, 0.01, 100, 16.7, 1e-4), [0.5, 0]);
+});
+
+test("easeTowards approaches monotonically and never passes the target", () => {
+  let x = 0;
+  for (let i = 0; i < 60; i++) {
+    const next = easeTowards(x, 1, 50, 16.7);
+    assert.ok(next > x && next < 1);
+    x = next;
+  }
+  assert.ok(1 - x < 1e-6);
+  assert.ok(easeTowards(1, 0, 50, 16.7) > 0);
+  assert.equal(easeTowards(0.3, 1, 0, 16.7), 1);
+});
+
+test("yearX is ridgeU's inverse and weekX is yearX at a week", () => {
+  const shape = createRidgeShape(WEEKS);
+  for (const cam of [0.8, 1, 1.3]) {
+    for (const u of [0, 0.37, 1]) assert.ok(Math.abs(ridgeU(yearX(u, cam), cam) - u) < 1e-12);
+    assert.equal(weekX(shape, 26, cam), yearX(26 / 52, cam));
+  }
+});
+
+// Year positions and cameras covering mid-year, the blended edges, a pan and a glide between weeks.
+const MARKER_CASES = [[40 / 52, 1, 7], [12.37 / 52, 1, 0], [0.003, 1, 31.2], [51.5 / 52, 1.06, 3], [30.6 / 52, 0.9, 12]] as const;
+const MARKER_COLOURS = { dark: [DUSK.sun, DUSK.layers[2]], light: [DAWN.sun, DAWN.layers[2]] } as const;
+
+// The marker's pixels: those in its two exact (undithered) colours. Dawn's sun colour can also come out of the quantiser,
+// so the bounding box comes from the ring colour, which never can.
+function markerPixels(data: Uint8ClampedArray, W: number, H: number, ring: Rgb) {
+  const at: [number, number][] = [];
+  for (let y = 0; y < H; y++) for (let x = 0; x < W; x++) {
+    const i = (y * W + x) * 4;
+    if (data[i] === ring[0] && data[i + 1] === ring[1] && data[i + 2] === ring[2]) at.push([x, y]);
+  }
+  if (!at.length) return null;
+  const xs = at.map((p) => p[0]);
+  const ys = at.map((p) => p[1]);
+  return { count: at.length, cx: (Math.min(...xs) + Math.max(...xs)) / 2, cy: (Math.min(...ys) + Math.max(...ys)) / 2 };
+}
+
+test("the hover marker is a pixel diamond centred on the drawn crest, in either scheme", () => {
+  const { canvas, state } = stubCanvas();
+  const r = createRidgeRenderer(canvas, { weeks: WEEKS });
+  r.resize(1024, 640);
+  const W = 256;
+  const H = 160;
+  for (const scheme of ["dark", "light"] as const) {
+    const [sun, ring] = MARKER_COLOURS[scheme];
+    for (const [u, cam, t] of MARKER_CASES) {
+      r.draw({ cam, t, scheme, marker: { u, alpha: 1 } });
+      const m = markerPixels(state.last!.data, W, H, ring);
+      assert.ok(m, `${scheme} u ${u}: no marker`);
+      assert.equal(m.count, 8, "ring of the 5 x 5 diamond");
+      const column = Math.floor(yearX(u, cam) * W);
+      assert.equal(m.cx, column);
+      // Centred on the first front-range row of that column, as the prototype draws it.
+      assert.equal(m.cy, Math.floor(prototypeFrontTop(WEEKS, 1024, 640, column, cam, t) * H) + 1, `${scheme} u ${u} cam ${cam}`);
+      const centre = (m.cy * W + m.cx) * 4;
+      assert.deepEqual([...state.last!.data.slice(centre, centre + 3)], [...sun]);
+      // crestAt names the same point.
+      const c = r.crestAt(u, cam);
+      assert.equal(c.x, column / W);
+      assert.equal(Math.floor(c.y * H) + 1, m.cy);
+    }
+  }
+});
+
+test("crestAt snaps to the drawn column, or follows u exactly, and crest is crestAt at a week", () => {
+  const { canvas } = stubCanvas();
+  const r = createRidgeRenderer(canvas, { weeks: WEEKS });
+  r.resize(1024, 640);
+  r.draw({ cam: 1, t: 0, scheme: "dark" });
+  assert.deepEqual(r.crest(17, 1.02), r.crestAt(17 / 52, 1.02));
+  const exact = r.crestAt(0.4321, 1, true);
+  assert.equal(exact.x, yearX(0.4321, 1));
+  assert.ok(Math.abs(exact.y - ridgeTop(createRidgeShape(WEEKS).level(0.4321))) < 1e-12);
+});
+
+test("the marker gliding between weeks stays on the ridge and never steps back", () => {
+  const { canvas, state } = stubCanvas();
+  const r = createRidgeRenderer(canvas, { weeks: WEEKS });
+  r.resize(1024, 640);
+  let [u, v] = [10 / 52, 0];
+  const target = 30 / 52;
+  const start = Math.floor(yearX(u, 1) * 256);
+  const end = Math.floor(yearX(target, 1) * 256);
+  let lastColumn = start;
+  let frames = 0;
+  for (let frame = 0; frame < 120 && u !== target; frame++) {
+    [u, v] = smoothDamp(u, target, v, 100, 16.7, 1e-4);
+    r.draw({ cam: 1, t: 0, scheme: "dark", marker: { u, alpha: 1 } });
+    const m = markerPixels(state.last!.data, 256, 160, DUSK.layers[2])!;
+    assert.ok(m.cx >= lastColumn, `stepped back from ${lastColumn} to ${m.cx}`);
+    // No frame jumps more than a seventh of the way.
+    assert.ok(m.cx - lastColumn <= (end - start) / 7, `jumped ${m.cx - lastColumn} of ${end - start} columns`);
+    assert.equal(m.cy, Math.floor(prototypeFrontTop(WEEKS, 1024, 640, m.cx, 1, 0) * 160) + 1, `frame ${frame} off the ridge`);
+    lastColumn = m.cx;
+    frames++;
+  }
+  assert.equal(u, target);
+  assert.equal(lastColumn, end);
+  assert.ok(frames >= 10 && frames * 16.7 < 1000, `${frames} frames`);
+});
+
+test("the marker dissolves through the Bayer matrix as it fades and leaves no trace when hidden", () => {
+  const { canvas, state } = stubCanvas();
+  const r = createRidgeRenderer(canvas, { weeks: WEEKS });
+  r.resize(1024, 640);
+  r.draw({ cam: 1, t: 0, scheme: "dark" });
+  const plain = state.last!.data.slice();
+  r.draw({ cam: 1, t: 0, scheme: "dark", marker: { u: 0.5, alpha: 0 } });
+  assert.deepEqual(state.last!.data, plain);
+  const changed = (alpha: number) => {
+    r.draw({ cam: 1, t: 0, scheme: "dark", marker: { u: 0.5, alpha } });
+    let n = 0;
+    for (let i = 0; i < plain.length; i += 4) if (state.last!.data[i] !== plain[i] || state.last!.data[i + 1] !== plain[i + 1] || state.last!.data[i + 2] !== plain[i + 2]) n++;
+    return n;
+  };
+  const counts = [0.2, 0.5, 0.8, 1].map(changed);
+  for (let i = 1; i < counts.length; i++) assert.ok(counts[i] >= counts[i - 1], `dissolve ${counts}`);
+  assert.ok(counts[0] < 13 && counts[3] === 13, `dissolve ${counts}`);
 });

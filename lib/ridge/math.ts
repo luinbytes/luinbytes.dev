@@ -129,9 +129,11 @@ export const ridgeTop = (level: number, rise = RIDGE_RISE) => RIDGE_BASELINE - r
 /** Where along the year (0..1) the screen fraction `fx` falls; the Ridge stop (cam 1) spans fx 0.05..0.95. */
 export const ridgeU = (fx: number, cam: number) => (fx + cam - 1 - 0.05) / 0.9;
 
+/** Screen fraction of year position `u` (0..1, fractional between weeks); the inverse of `ridgeU`. */
+export const yearX = (u: number, cam: number) => u * 0.9 + 0.05 - (cam - 1);
+
 /** Screen fraction of week `week`'s column on the front range. */
-export const weekX = (shape: RidgeShape, week: number, cam: number) =>
-  (shape.count > 1 ? week / (shape.count - 1) : 0) * 0.9 + 0.05 - (cam - 1);
+export const weekX = (shape: RidgeShape, week: number, cam: number) => yearX(shape.count > 1 ? week / (shape.count - 1) : 0, cam);
 
 /** How much the weekly curve replaces the procedural range at year position `u`: 1 across the year, easing to 0 just past either end. */
 export const ridgeBlend = (u: number) => (u > -0.08 && u < 1.08 ? Math.min(1, Math.min(u + 0.08, 1.08 - u) / 0.12) : 0);
@@ -160,3 +162,26 @@ export const quantise = (v: number, th: number) => {
   const q = Math.round((v + th * 34) / 20) * 20;
   return q < 0 ? 0 : q > 255 ? 255 : q;
 };
+
+/**
+ * One step of a critically damped spring (Game Programming Gems 4, 8.1) from `current` towards `target`.
+ * `smoothTime` is roughly the time to arrive, in the same unit as `dt`. It never passes the target, so it cannot
+ * overshoot or oscillate, and settles on it once within `settle`. Returns the new value and velocity.
+ */
+export function smoothDamp(current: number, target: number, velocity: number, smoothTime: number, dt: number, settle = 0): [number, number] {
+  if (current === target || smoothTime <= 0) return [target, 0];
+  if (dt <= 0) return [current, velocity];
+  const omega = 2 / smoothTime;
+  const x = omega * dt;
+  const decay = 1 / (1 + x + 0.48 * x * x + 0.235 * x * x * x);
+  const change = current - target;
+  const temp = (velocity + omega * change) * dt;
+  const next = target + (change + temp) * decay;
+  // Arriving past the target would overshoot: stop on it instead.
+  if ((target - current) * (next - target) >= 0 || Math.abs(next - target) < settle) return [target, 0];
+  return [next, (velocity - omega * temp) * decay];
+}
+
+/** Exponential ease of `current` towards `target` with time constant `tau` (same unit as `dt`): monotonic, never overshoots. */
+export const easeTowards = (current: number, target: number, tau: number, dt: number) =>
+  tau <= 0 ? target : current + (target - current) * (1 - Math.exp(-dt / tau));

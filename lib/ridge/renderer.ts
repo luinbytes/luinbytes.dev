@@ -13,7 +13,7 @@ import {
   ridgeU,
   skyAt,
   sunHeight,
-  weekX,
+  yearX,
   type RidgeScheme,
 } from "./math.ts";
 
@@ -23,6 +23,8 @@ export interface RidgeFrame {
   /** Idle drift clock, in the prototype's units (it adds 1.2 per ~50 ms frame). */
   t: number;
   scheme: RidgeScheme;
+  /** The hover marker: year position `u` (fractional between weeks) and how much of it shows, 0..1 (a dithered dissolve). */
+  marker?: { u: number; alpha: number } | null;
 }
 
 export interface RidgeRenderer {
@@ -33,6 +35,8 @@ export interface RidgeRenderer {
   summit(cam: number): { x: number; y: number; week: number };
   /** Any week's peak, as last drawn. */
   crest(week: number, cam: number): { x: number; y: number };
+  /** The crest at year position `u`: snapped to its drawn column, or `exact` at `u` itself (smooth for DOM that follows it). */
+  crestAt(u: number, cam: number, exact?: boolean): { x: number; y: number };
   /** Lowers the front range so the summit sits at or below viewport fraction `minY` (0 restores the full height). */
   fitSummitBelow(minY: number): void;
 }
@@ -79,14 +83,38 @@ export function createRidgeRenderer(canvas: HTMLCanvasElement, { weeks }: { week
   const rough = (j: number, fx: number, cam: number, t: number) =>
     BASE[j] - noise((fx + cam * PARALLAX[j]) * vwide() + j * 3000 + t * PARALLAX[j] * 6) * AMP[j];
 
-  function crest(week: number, cam: number) {
-    const fx = weekX(shape, week, cam);
+  function crestAt(u: number, cam: number, exact = false) {
+    const fx = yearX(u, cam);
     // Snap to the column draw() computes, so the point sits exactly on the drawn crest.
-    const x = W ? Math.floor(fx * W) / W : fx;
+    const x = W && !exact ? Math.floor(fx * W) / W : fx;
     return { x, y: frontTop(shape, x, cam, rough(2, x, cam, lastT), rise) };
   }
+  const crest = (week: number, cam: number) => crestAt(shape.count > 1 ? week / (shape.count - 1) : 0, cam);
 
-  function draw({ cam, t, scheme }: RidgeFrame) {
+  // The hover marker: a 5 x 5 pixel diamond centred on the first front-range row of its column,
+  // a `sun` core ringed in the front range's own colour. Exact palette colours, never dithered, so it reads as one object.
+  function drawMarker(d: Uint8ClampedArray, u: number, alpha: number, cam: number, scheme: RidgeScheme) {
+    const cx = Math.floor(yearX(u, cam) * W);
+    if (alpha <= 0 || cx < 0 || cx >= W) return;
+    const cy = Math.floor(tops[2 * W + cx] * H) + 1;
+    const { sun, layers } = PALETTES[scheme];
+    for (let dy = -2; dy <= 2; dy++) {
+      for (let dx = -2; dx <= 2; dx++) {
+        const ring = Math.abs(dx) + Math.abs(dy);
+        const x = cx + dx;
+        const y = cy + dy;
+        // Fading dissolves the marker pixel by pixel through the same Bayer matrix as the sky.
+        if (ring > 2 || x < 0 || x >= W || y < 0 || y >= H || alpha <= BAYER[(y & 7) * 8 + (x & 7)] + 0.5) continue;
+        const c = ring === 2 ? layers[2] : sun;
+        const i = (y * W + x) * 4;
+        d[i] = c[0];
+        d[i + 1] = c[1];
+        d[i + 2] = c[2];
+      }
+    }
+  }
+
+  function draw({ cam, t, scheme, marker }: RidgeFrame) {
     if (!img) return;
     lastT = t;
     const { layers, haze, sun, bg, stars } = PALETTES[scheme];
@@ -164,6 +192,7 @@ export function createRidgeRenderer(canvas: HTMLCanvasElement, { weeks }: { week
         d[i + 3] = 255;
       }
     }
+    if (marker) drawMarker(d, marker.u, marker.alpha, cam, scheme);
     ctx!.putImageData(img, 0, 0);
   }
 
@@ -173,6 +202,7 @@ export function createRidgeRenderer(canvas: HTMLCanvasElement, { weeks }: { week
     ridgeU,
     summit: (cam: number) => ({ ...crest(shape.peak, cam), week: shape.peak }),
     crest,
+    crestAt,
     fitSummitBelow: (minY: number) => {
       const x = crest(shape.peak, 1).x;
       const u = ridgeU(x, 1);
