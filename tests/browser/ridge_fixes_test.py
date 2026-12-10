@@ -66,9 +66,20 @@ COUNT_DRAWS = """(() => {
 })();"""
 # A stepped animation clock for frame-by-frame checks: requestAnimationFrame callbacks and performance.now only advance when
 # the test runs a frame (window.__frame), 12.5 ms at a time, so the 50 ms drift step lands on every 4th frame and no check
-# depends on the host's frame rate or on dropped frames.
+# depends on the host's frame rate or on dropped frames. window.__onScreen settles once the page has seen its canvas on screen
+# (the sky only drifts from then), so no frame runs before the page knows it may drift.
 STEPPED_CLOCK = """(() => {
-  let now = 0, id = 0, queue = new Map();
+  let now = 0, id = 0, queue = new Map(), seen;
+  window.__onScreen = new Promise((resolve) => { seen = resolve; });
+  const Observer = window.IntersectionObserver;
+  window.IntersectionObserver = class extends Observer {
+    constructor(callback, options) {
+      super((entries, observer) => {
+        callback(entries, observer);
+        if (entries.some((e) => e.isIntersecting && e.target instanceof HTMLCanvasElement)) seen();
+      }, options);
+    }
+  };
   window.requestAnimationFrame = (cb) => { queue.set(++id, cb); return id; };
   window.cancelAnimationFrame = (i) => { queue.delete(i); };
   performance.now = () => now;
@@ -84,6 +95,7 @@ STEPPED_CLOCK = """(() => {
 def step(read: str) -> str:
     return """async ({ rest, extra = 0, count, args }) => {
   await document.fonts.ready;
+  await window.__onScreen;
   const fn = """ + read + """;
   const resting = () => rest !== undefined && document.querySelector(`main section[data-stop="${rest}"]`).style.opacity === '1';
   const samples = [{ ...fn(args), rest: resting() }];
@@ -94,6 +106,8 @@ def step(read: str) -> str:
   }
   return samples;
 }"""
+# Runs n frames on the stepped clock, once the page has seen its canvas.
+RUN_FRAMES = "async (n) => { await window.__onScreen; for (let i = 0; i < n; i++) window.__frame(); }"
 # The summit label's box, and the camera (from Activity's stop transform).
 READ_SUMMIT = """() => {
   const label = document.querySelector('[data-home] > [aria-hidden="true"]:has(> b)');
@@ -112,8 +126,8 @@ READ_CANVAS = """() => {
 }"""
 # Where the summit's leader ends against the range as drawn in the canvas column it crosses. The first front-range row is
 # found from the pixels: the row from which the column is exactly the front range's own colours (its layer hazed towards its
-# crest, through the 8 x 8 Bayer dither and 20-step posterising) for 8 rows running, allowing one channel a step off where
-# the crest's height within its row tips the rounding. The sky and the far ranges never posterise to those colours.
+# crest, through the 8 x 8 Bayer dither and 20-step posterising) for 8 rows running; failing that, allowing one channel a step
+# off where the crest's height within its row tips the rounding. The sky and the far ranges never posterise to those colours.
 LEADER_ON_RANGE = """(scheme) => {
   const P = scheme === 'dark'
     ? { l: [0x17, 0x0c, 0x3a], h: [0x8a, 0x3a, 0x80], bg: [0x09, 0x01, 0x22] }
@@ -142,14 +156,18 @@ LEADER_ON_RANGE = """(scheme) => {
     }
     return n;
   };
-  let row = null;
-  for (let r = 1; r < H - 8 && row === null; r++) {
-    for (let f = 0; f < 1 && row === null; f += 1 / 32) {
-      let n = 0;
-      for (let y = r; y < r + 8 && n <= 1; y++) n += off(y, (r - 1 + f) / H);
-      if (n <= 1) row = r;
+  // Exact runs first: a sky or far-range pixel can sit one step off the front range's colour just above its true first row.
+  const find = (allowed) => {
+    for (let r = 1; r < H - 8; r++) {
+      for (let f = 0; f < 1; f += 1 / 32) {
+        let n = 0;
+        for (let y = r; y < r + 8 && n <= allowed; y++) n += off(y, (r - 1 + f) / H);
+        if (n <= allowed) return r;
+      }
     }
-  }
+    return null;
+  };
+  const row = find(0) ?? find(1);
   const end = box.bottom + parseFloat(getComputedStyle(label, '::after').height);
   return { opacity, column, row, end, rowTop: row === null ? null : (row * innerHeight) / H, rowH: innerHeight / H };
 }"""
@@ -499,7 +517,7 @@ class RidgeFixesTests(unittest.TestCase):
         self.assertEqual({(f["x"], f["y"], f["opacity"]) for f in shown}, {(at_rest["x"], shown[0]["y"], 1)}, "label moved under reduced motion")
 
     def test_summit_leader_reaches_the_drawn_range(self) -> None:
-        for (width, height) in ((390, 844), (1440, 900)):
+        for (width, height) in ((320, 640), (390, 844), (1440, 900)):
             for scheme in ("dark", "light"):
                 where = f"{width}x{height} {scheme}"
 
@@ -534,7 +552,7 @@ class RidgeFixesTests(unittest.TestCase):
             where = f"stop {stop}, shift {shift}"
             page = self.clocked_page(viewport={"width": 1440, "height": 900}, color_scheme="dark", reduced_motion="no-preference")
             self.goto_home(page, origin)
-            page.evaluate("n => { for (let i = 0; i < n; i++) window.__frame(); }", shift)
+            page.evaluate(RUN_FRAMES, shift)
             page.keyboard.press(key)
             panned = page.evaluate(step(READ_CANVAS), {"rest": stop, "extra": 12})
             page.close()
@@ -542,7 +560,7 @@ class RidgeFixesTests(unittest.TestCase):
             self.assertGreater(settled, 40, f"{where}: no pan")
             page = self.clocked_page(viewport={"width": 1440, "height": 900}, color_scheme="dark", reduced_motion="no-preference")
             self.goto_home(page, ["#", "#activity", "#projects", "#contact"][stop])
-            page.evaluate("n => { for (let i = 0; i < n; i++) window.__frame(); }", shift)
+            page.evaluate(RUN_FRAMES, shift)
             still = page.evaluate(step(READ_CANVAS), {"count": len(panned) - 1})
             page.close()
             # Every frame from the one the pan settled on matches the page that never moved.
