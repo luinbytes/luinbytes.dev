@@ -10,6 +10,7 @@ import {
   easeTowards,
   hexToRgb,
   noise,
+  quantise,
   ridgeTop,
   ridgeU,
   smoothDamp,
@@ -19,6 +20,7 @@ import {
   type Rgb,
 } from "../lib/ridge/math.ts";
 import { createRidgeRenderer } from "../lib/ridge/index.ts";
+import { pack } from "../lib/ridge/renderer.ts";
 
 // 53 weeks with a single biggest week at index 40.
 const WEEKS = Array.from({ length: 53 }, (_, i) => (i === 40 ? 500 : Math.round(40 + 30 * Math.sin(i * 0.7))));
@@ -272,6 +274,32 @@ test("Dusk matches the prototype's render pixel for pixel", () => {
   }
 });
 
+test("a settled camera's cached sky draws the same pixels as a fresh render", () => {
+  for (const scheme of ["dark", "light"] as const) {
+    const cached = stubCanvas();
+    const r = createRidgeRenderer(cached.canvas, { weeks: WEEKS });
+    r.resize(390, 844);
+    r.draw({ cam: 0.4, t: 0, scheme });
+    r.draw({ cam: 0, t: 0, scheme });
+    r.draw({ cam: 0, t: 1.2, scheme }); // builds the cache
+    r.draw({ cam: 0, t: 2.4, scheme }); // reuses it
+    const fresh = stubCanvas();
+    const f = createRidgeRenderer(fresh.canvas, { weeks: WEEKS });
+    f.resize(390, 844);
+    f.draw({ cam: 0, t: 2.4, scheme });
+    assert.deepEqual(cached.state.last!.data, fresh.state.last!.data, scheme);
+  }
+});
+
+test("pack matches quantise channel by channel", () => {
+  for (const v of [0, 9.99, 10, 117.3, 245, 255]) {
+    for (const th of [-0.5, 0, 0.484375]) {
+      const word = pack(v, v / 2, 255 - v, th * 34);
+      assert.deepEqual([word & 255, (word >>> 8) & 255, (word >>> 16) & 255, word >>> 24], [quantise(v, th), quantise(v / 2, th), quantise(255 - v, th), 255].map(Math.abs)); // quantise can give -0
+    }
+  }
+});
+
 test("hexToRgb and Bayer thresholds", () => {
   assert.deepEqual(hexToRgb("#090122"), [9, 1, 34]);
   assert.equal(BAYER.length, 64);
@@ -427,4 +455,18 @@ test("the marker dissolves through the Bayer matrix as it fades and leaves no tr
   const counts = [0.2, 0.5, 0.8, 1].map(changed);
   for (let i = 1; i < counts.length; i++) assert.ok(counts[i] >= counts[i - 1], `dissolve ${counts}`);
   assert.ok(counts[0] < 13 && counts[3] === 13, `dissolve ${counts}`);
+});
+
+test("the marker never lands in the cached sky", () => {
+  const { canvas, state } = stubCanvas();
+  const r = createRidgeRenderer(canvas, { weeks: WEEKS });
+  r.resize(1024, 640);
+  r.draw({ cam: 1, t: 0, scheme: "dark" });
+  const plain = state.last!.data.slice();
+  // The second and third draws at this camera build and then reuse the sky cache, both with the marker showing.
+  r.draw({ cam: 1, t: 0, scheme: "dark", marker: { u: 0.5, alpha: 1 } });
+  r.draw({ cam: 1, t: 0, scheme: "dark", marker: { u: 0.5, alpha: 1 } });
+  assert.notDeepEqual(state.last!.data, plain);
+  r.draw({ cam: 1, t: 0, scheme: "dark" });
+  assert.deepEqual(state.last!.data, plain);
 });
