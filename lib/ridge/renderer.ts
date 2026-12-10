@@ -31,7 +31,7 @@ export interface RidgeRenderer {
   resize(cssWidth: number, cssHeight: number): void;
   draw(frame: RidgeFrame): void;
   ridgeU(fx: number, cam: number): number;
-  /** The biggest week's peak, as last drawn (x snapped to its pixel column). */
+  /** The biggest week's peak, as last drawn, at its exact (unsnapped) x so DOM placed from it glides with the camera. */
   summit(cam: number): { x: number; y: number; week: number };
   /** Any week's peak, as last drawn. */
   crest(week: number, cam: number): { x: number; y: number };
@@ -39,6 +39,8 @@ export interface RidgeRenderer {
   crestAt(u: number, cam: number, exact?: boolean): { x: number; y: number };
   /** Lowers the front range so the summit sits at or below viewport fraction `minY` (0 restores the full height). */
   fitSummitBelow(minY: number): void;
+  /** The top (viewport fraction) of the first front-range pixel row in the column at screen fraction `fx`, as last drawn; null off the canvas. */
+  frontRow(fx: number): number | null;
 }
 
 // Per range, back to front: parallax factor, base height, noise amplitude, haze strength.
@@ -111,6 +113,7 @@ export function createRidgeRenderer(canvas: HTMLCanvasElement, { weeks }: { week
     return { x, y: frontTop(shape, x, cam, rough(2, x, cam, lastT), rise) };
   }
   const crest = (week: number, cam: number) => crestAt(shape.count > 1 ? week / (shape.count - 1) : 0, cam);
+  const peakU = shape.count > 1 ? shape.peak / (shape.count - 1) : 0;
 
   /** One sky pixel (gradient, sun glow, stars), dithered and packed. */
   function skyPixel(x: number, y: number, cam: number, palette: RidgePalette, skyRows: Float64Array) {
@@ -223,13 +226,17 @@ export function createRidgeRenderer(canvas: HTMLCanvasElement, { weeks }: { week
     resize,
     draw,
     ridgeU,
-    summit: (cam: number) => ({ ...crest(shape.peak, cam), week: shape.peak }),
+    summit: (cam: number) => ({ ...crestAt(peakU, cam, true), week: shape.peak }),
     crest,
     crestAt,
     fitSummitBelow: (minY: number) => {
-      const x = crest(shape.peak, 1).x;
-      const u = ridgeU(x, 1);
-      rise = riseForSummitBelow(shape, minY, u, rough(2, x, 1, lastT), ridgeBlend(u));
+      const x = yearX(peakU, 1);
+      rise = riseForSummitBelow(shape, minY, peakU, rough(2, x, 1, lastT), ridgeBlend(peakU));
+    },
+    frontRow: (fx: number) => {
+      const c = Math.floor(fx * W);
+      // draw() paints the front range where y / H > top: from the row after the top's.
+      return img && c >= 0 && c < W ? (Math.floor(tops[2 * W + c] * H) + 1) / H : null;
     },
   };
 }
