@@ -197,11 +197,20 @@ export function RidgeHome({ data }: { data: GithubData }) {
     // and the readout is placed from the marker every frame, so both ride the camera with the range.
     const tip = tipRef.current;
     const hover = { week: -1, on: false, u: 0, v: 0, vis: 0 };
+    // A week picked (by keyboard) while the camera is still on its way to Activity; shown once it arrives.
+    let pending = -1;
     const weekU = (wi: number) => (weeks.length > 1 ? wi / (weeks.length - 1) : 0);
     const hoverAlpha = () => (hover.week < 0 ? 0 : hover.vis * clamp01(1 - Math.abs(a.cam - 1) / READOUT_FADE));
     const hoverMoving = () => hover.week >= 0 && (hover.u !== weekU(hover.week) || hover.vis !== (hover.on ? 1 : 0));
     const stepHover = (dt: number) => {
-      if (a.target !== 1) hover.on = false;
+      if (a.target !== 1) {
+        hover.on = false;
+        pending = -1;
+      }
+      if (pending >= 0 && nearActivity()) {
+        selectWeek(pending);
+        pending = -1;
+      }
       if (hover.week < 0) return;
       const goal = hover.on ? 1 : 0;
       const u = weekU(hover.week);
@@ -362,17 +371,31 @@ export function RidgeHome({ data }: { data: GithubData }) {
     };
 
     // Name the week under the pointer (or the tap, or the explorer's pick) while Activity is in view.
-    const nearActivity = () => a.target === 1 && Math.abs(a.cam - 1) <= READOUT_REACH;
-    const showWeek = (wi: number) => {
-      if (!tip || !renderer || !nearActivity()) return;
+    function nearActivity() {
+      return a.target === 1 && Math.abs(a.cam - 1) <= READOUT_REACH;
+    }
+    function selectWeek(wi: number) {
+      if (!tip) return;
       if (hover.week !== wi) {
         tip.children[0].textContent = `Week of ${weekLabel(data.calendar.start, wi)}`;
         tip.children[1].textContent = contributions(weeks[wi]);
       }
-      // A marker that was hidden appears on its week; a showing one glides there along the ridge.
+      // A marker that was hidden appears on its week; a showing one glides there along the ridge,
+      // dropping any speed it still carries towards a week on the other side.
       if (hover.week < 0 || hover.vis === 0) [hover.u, hover.v] = [weekU(wi), 0];
+      else if (hover.v * (weekU(wi) - hover.u) < 0) hover.v = 0;
       hover.week = wi;
       hover.on = true;
+    }
+    const showWeek = (wi: number) => {
+      if (!tip || !renderer) return;
+      if (!nearActivity()) {
+        pending = a.target === 1 ? wi : -1;
+        return;
+      }
+      // Already the week on show (a pointer moving within it): nothing to redraw.
+      if (hover.on && hover.week === wi) return;
+      selectWeek(wi);
       kick();
     };
     const hideWeek = () => {

@@ -38,7 +38,7 @@ FIND_MARKER = """(ring) => {
   }
   return n ? { cx: (x0 + x1) / 2, cy: (y0 + y1) / 2, n, W, H } : null;
 }"""
-# Records the marker (and the readout) on every animation frame until every condition in `until` holds or 240 frames pass:
+# Records the marker (and the readout) now and on every animation frame after until every condition in `until` holds or 240 frames pass:
 # `column` (the whole marker shows in that canvas column), `tip` (the readout's opacity) and `rest` (the camera rests on that stop).
 SAMPLE_FRAMES = """([ring, until]) => {
   const find = """ + FIND_MARKER + """;
@@ -54,9 +54,16 @@ SAMPLE_FRAMES = """([ring, until]) => {
       samples.push(s);
       if (stop(s) || samples.length >= 240) resolve(samples); else requestAnimationFrame(tick);
     };
-    requestAnimationFrame(tick);
+    tick();
   });
 }"""
+# Counts canvas frames drawn (the renderer puts one image per frame).
+COUNT_DRAWS = """(() => {
+  const put = CanvasRenderingContext2D.prototype.putImageData;
+  window.__draws = 0;
+  CanvasRenderingContext2D.prototype.putImageData = function (...args) { window.__draws++; return put.apply(this, args); };
+})();"""
+NEXT_FRAME = "() => new Promise((resolve) => requestAnimationFrame(() => requestAnimationFrame(resolve)))"
 # A y on the range (the topmost element, so a pointer there names a week) in screen column `x`, if any.
 GRAPH_Y = """(x) => {
   for (let fy = 0.92; fy > 0.46; fy -= 0.01) if (document.elementFromPoint(x, innerHeight * fy)?.hasAttribute('data-graph')) return innerHeight * fy;
@@ -219,6 +226,9 @@ class RidgeFixesTests(unittest.TestCase):
     def marker(self, page: Page, scheme: str = "dark"):
         return page.evaluate(FIND_MARKER, list(MARKER_RING[scheme]))
 
+    def wait_for_no_marker(self, page: Page, scheme: str = "dark") -> None:
+        page.wait_for_function("(ring) => (" + FIND_MARKER + ")(ring) === null", arg=list(MARKER_RING[scheme]))
+
     def wait_for_marker_column(self, page: Page, column: int, scheme: str = "dark") -> None:
         page.wait_for_function("([ring, column]) => (" + FIND_MARKER + ")(ring)?.cx === column && (" + FIND_MARKER + ")(ring).n === 8",
                                arg=[list(MARKER_RING[scheme]), column])
@@ -355,20 +365,72 @@ class RidgeFixesTests(unittest.TestCase):
         page.evaluate(SAMPLE_FRAMES, [list(MARKER_RING["dark"]), {"column": column_a}])
         page.mouse.move(ax, ay)
         frames = page.evaluate("window.__frames")
-        self.assertEqual({f["tip"]["opacity"] for f in frames} - {0}, {1}, "readout faded in under reduced motion")
+        self.assertEqual((frames[0]["tip"]["opacity"], frames[0]["marker"]), (0, None), "sampling started after the move")
+        self.assertEqual({f["tip"]["opacity"] for f in frames}, {0, 1}, "readout faded in under reduced motion")
         self.assertEqual(frames[-1]["marker"]["n"], 8, "marker dissolved in under reduced motion")
         page.evaluate(SAMPLE_FRAMES, [list(MARKER_RING["dark"]), {"column": column_b}])
         page.mouse.move(bx, by)
-        columns = {f["marker"]["cx"] for f in page.evaluate("window.__frames")}
-        self.assertEqual(columns, {column_a, column_b}, "marker glided under reduced motion")
+        frames = page.evaluate("window.__frames")
+        self.assertEqual(frames[0]["marker"]["cx"], column_a, "sampling started after the move")
+        self.assertEqual({f["marker"]["cx"] for f in frames}, {column_a, column_b}, "marker glided under reduced motion")
         # The explorer drives the same marker, straight to its week.
         page.mouse.move(720, 100)
-        self.assertIsNone(self.marker(page))
+        self.wait_for_no_marker(page)
         slider = page.get_by_role("slider", name="Weekly contributions")
         slider.focus()
         page.keyboard.press("Home")
         self.wait_for_marker_column(page, math.floor(week_x(0, 1440) / 4))
         expect(page.locator("[data-tip]")).to_contain_text(contributions(WEEKS[0]))
+
+    def test_keyboard_week_picked_on_the_way_in_shows_on_arrival(self) -> None:
+        page = self.new_page(viewport={"width": 1440, "height": 900}, color_scheme="dark", reduced_motion="no-preference")
+        self.goto_home(page)
+        self.settle(page, 0)
+        # The moment Activity turns interactive (still too far off to name a week), focus the explorer and press End.
+        page.evaluate("""() => {
+          const stop = document.querySelector('main section[data-stop="1"]');
+          window.__picked = new Promise((resolve) => {
+            const seen = new MutationObserver(() => {
+              if (stop.inert) return;
+              seen.disconnect();
+              const slider = stop.querySelector('[role="slider"]');
+              slider.focus();
+              slider.dispatchEvent(new KeyboardEvent('keydown', { key: 'End', bubbles: true, cancelable: true }));
+              resolve({ opacity: Number(document.querySelector('[data-tip]').style.opacity || 0), cam: stop.style.transform });
+            });
+            seen.observe(stop, { attributes: true, attributeFilter: ['inert'] });
+          });
+        }""")
+        page.keyboard.press("2")
+        picked = page.evaluate("window.__picked")
+        self.assertEqual(picked["opacity"], 0, f"picked once already in reach: {picked}")
+        last = len(WEEKS) - 1
+        slider = page.get_by_role("slider", name="Weekly contributions")
+        expect(slider).to_have_attribute("aria-valuenow", str(last + 1))
+        self.settle(page, 1)
+        tip = page.locator("[data-tip]")
+        expect(tip).to_contain_text(contributions(WEEKS[last]))
+        page.wait_for_function("() => document.querySelector('[data-tip]').style.opacity === '1'")
+        self.wait_for_marker_column(page, math.floor(week_x(last, 1440) / 4))
+
+    def test_pointer_moves_within_the_shown_week_do_not_redraw(self) -> None:
+        page = self.new_page(viewport={"width": 1440, "height": 900}, color_scheme="dark", reduced_motion="reduce")
+        page.add_init_script(COUNT_DRAWS)
+        self.goto_home(page, "#activity")
+        (a, ax, ay), (b, bx, by) = self.open_weeks(page, 2)
+        page.mouse.move(ax, ay)
+        self.wait_for_marker_column(page, math.floor(ax / 4))
+        before = page.evaluate("window.__draws")
+        # Ten moves inside week A, each given two frames in which a requested redraw would run.
+        for i in range(10):
+            page.mouse.move(ax + (i % 5) - 2, ay + (i % 3) - 1)
+            page.evaluate(NEXT_FRAME)
+        # Then one move to week B draws exactly one frame.
+        page.mouse.move(bx, by)
+        self.wait_for_marker_column(page, math.floor(bx / 4))
+        page.evaluate(NEXT_FRAME)
+        self.assertEqual(page.evaluate("window.__draws") - before, 1)
+        expect(page.locator("[data-tip]")).to_contain_text(contributions(WEEKS[b]))
 
     # 1. Short viewports scroll the active stop and keep focused content clear of the chrome.
     def test_short_viewports_reach_every_control_in_every_stop(self) -> None:
