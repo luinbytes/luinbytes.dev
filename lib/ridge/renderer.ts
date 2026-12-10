@@ -7,13 +7,13 @@ import {
   createRidgeShape,
   frontTop,
   noise,
-  quantise,
   riseForSummitBelow,
   ridgeBlend,
   ridgeU,
   skyAt,
   sunHeight,
   yearX,
+  type RidgePalette,
   type RidgeScheme,
 } from "./math.ts";
 
@@ -48,6 +48,19 @@ const PARALLAX = [0.25, 0.55, 1];
 const BASE = [0.52, 0.6, 0.7];
 const AMP = [0.035, 0.045, 0.055];
 const HAZE = [0.5, 0.5, 0.32];
+const SUN_R = 0.09;
+const SUN_REACH = SUN_R * 2.4;
+/** BAYER scaled to the dither's channel spread. */
+const DITHER = BAYER.map((th) => th * 34);
+
+/** Opaque little-endian RGBA word for one dithered pixel; `quantise` with the 34-wide spread folded into `d`. */
+export function pack(r: number, g: number, b: number, d: number) {
+  return 0xff000000 | (step(b + d) << 16) | (step(g + d) << 8) | step(r + d);
+}
+const step = (v: number) => {
+  const q = Math.round(v / 20) * 20;
+  return q < 0 ? 0 : q > 255 ? 255 : q;
+};
 
 /** Draws the dithered landscape (Dusk or Dawn) into `canvas` at 1/PIXEL resolution; CSS should scale it with `image-rendering: pixelated`. */
 export function createRidgeRenderer(canvas: HTMLCanvasElement, { weeks }: { weeks: readonly number[] }): RidgeRenderer {
@@ -61,20 +74,28 @@ export function createRidgeRenderer(canvas: HTMLCanvasElement, { weeks }: { week
   let H = 0;
   let aspect = 1;
   let img: ImageData | null = null;
+  let px = new Uint32Array(0); // img.data as one little-endian RGBA word per pixel
   let tops = new Float64Array(0); // 3 rows of W range tops
   const sky = { dark: new Float64Array(0), light: new Float64Array(0) }; // H rows of rgb per scheme
+  // The sky (gradient, sun, stars) only moves with the camera, so a settled camera reuses it while the ranges drift.
+  let skyCache = new Uint32Array(0);
+  let cacheKey = "";
+  let prevKey = "";
 
   function resize(cssWidth: number, cssHeight: number) {
     const w = Math.max(1, Math.ceil(cssWidth / PIXEL));
     const h = Math.max(1, Math.ceil(cssHeight / PIXEL));
     aspect = cssWidth > 0 && cssHeight > 0 ? cssWidth / cssHeight : 1;
+    cacheKey = prevKey = ""; // the sun's shape follows the aspect
     if (w === W && h === H && img) return;
     W = w;
     H = h;
     canvas.width = W;
     canvas.height = H;
     img = ctx!.createImageData(W, H);
+    px = new Uint32Array(img.data.buffer, img.data.byteOffset, W * H);
     tops = new Float64Array(3 * W);
+    skyCache = new Uint32Array(W * H);
     for (const scheme of ["dark", "light"] as const) {
       const rows = (sky[scheme] = new Float64Array(3 * H));
       for (let y = 0; y < H; y++) skyAt(y / H, rows, y * 3, PALETTES[scheme].sky);
@@ -94,9 +115,46 @@ export function createRidgeRenderer(canvas: HTMLCanvasElement, { weeks }: { week
   const crest = (week: number, cam: number) => crestAt(shape.count > 1 ? week / (shape.count - 1) : 0, cam);
   const peakU = shape.count > 1 ? shape.peak / (shape.count - 1) : 0;
 
+  /** One sky pixel (gradient, sun glow, stars), dithered and packed. */
+  function skyPixel(x: number, y: number, cam: number, palette: RidgePalette, skyRows: Float64Array) {
+    const { haze, sun } = palette;
+    const ty = y / H;
+    const sunX = 0.7 - cam * 0.08;
+    const dy = ty - sunHeight(aspect);
+    let r = skyRows[y * 3];
+    let g = skyRows[y * 3 + 1];
+    let b = skyRows[y * 3 + 2];
+    const dx = (x / W - sunX) * aspect;
+    // Outside this box the glow cannot reach, so skip the square root.
+    if (dx < SUN_REACH && dx > -SUN_REACH && dy < SUN_REACH && dy > -SUN_REACH) {
+      const dist = Math.sqrt(dx * dx + dy * dy);
+      if (dist < SUN_R) {
+        const m = clamp01((dist / SUN_R) * 0.6);
+        r = sun[0] + (haze[0] - sun[0]) * m;
+        g = sun[1] + (haze[1] - sun[1]) * m;
+        b = sun[2] + (haze[2] - sun[2]) * m;
+      } else if (dist < SUN_REACH) {
+        const m = clamp01((1 - (dist - SUN_R) / (SUN_R * 1.4)) * 0.35);
+        r += (haze[0] - r) * m;
+        g += (haze[1] - g) * m;
+        b += (haze[2] - b) * m;
+      }
+    }
+    if (palette.stars && ty < 0.35) {
+      const h = Math.sin(x * 12.9898 + y * 78.233 + Math.floor(cam * W * 0.25) * 12.9898) * 43758.5;
+      if (h - Math.floor(h) > 0.996) {
+        r += (255 - r) * 0.7;
+        g += (255 - g) * 0.7;
+        b += (255 - b) * 0.7;
+      }
+    }
+    return pack(r, g, b, DITHER[((y & 7) << 3) + (x & 7)]);
+  }
+
   // The hover marker: a 5 x 5 pixel diamond centred on the first front-range row of its column,
   // a `sun` core ringed in the front range's own colour. Exact palette colours, never dithered, so it reads as one object.
-  function drawMarker(d: Uint8ClampedArray, u: number, alpha: number, cam: number, scheme: RidgeScheme) {
+  // Drawn into the frame after the ranges, never into the sky cache.
+  function drawMarker(u: number, alpha: number, cam: number, scheme: RidgeScheme) {
     const cx = Math.floor(yearX(u, cam) * W);
     if (alpha <= 0 || cx < 0 || cx >= W) return;
     const cy = Math.floor(tops[2 * W + cx] * H) + 1;
@@ -109,10 +167,7 @@ export function createRidgeRenderer(canvas: HTMLCanvasElement, { weeks }: { week
         // Fading dissolves the marker pixel by pixel through the same Bayer matrix as the sky.
         if (ring > 2 || x < 0 || x >= W || y < 0 || y >= H || alpha <= BAYER[(y & 7) * 8 + (x & 7)] + 0.5) continue;
         const c = ring === 2 ? layers[2] : sun;
-        const i = (y * W + x) * 4;
-        d[i] = c[0];
-        d[i + 1] = c[1];
-        d[i + 2] = c[2];
+        px[y * W + x] = 0xff000000 | (c[2] << 16) | (c[1] << 8) | c[0];
       }
     }
   }
@@ -120,7 +175,8 @@ export function createRidgeRenderer(canvas: HTMLCanvasElement, { weeks }: { week
   function draw({ cam, t, scheme, marker }: RidgeFrame) {
     if (!img) return;
     lastT = t;
-    const { layers, haze, sun, bg, stars } = PALETTES[scheme];
+    const palette = PALETTES[scheme];
+    const { layers, haze, bg } = palette;
     const skyRows = sky[scheme];
 
     for (let x = 0; x < W; x++) {
@@ -132,70 +188,37 @@ export function createRidgeRenderer(canvas: HTMLCanvasElement, { weeks }: { week
       }
     }
 
-    const d = img.data;
-    const sunX = 0.7 - cam * 0.08;
-    const sunY = sunHeight(aspect);
-    const sunR = 0.09;
-    const starShift = Math.floor(cam * W * 0.25) * 12.9898;
+    // Two draws in a row at the same camera: cache the whole sky once and copy it from then on.
+    const key = `${scheme} ${cam}`;
+    if (key === prevKey && key !== cacheKey) {
+      for (let y = 0, p = 0; y < H; y++) for (let x = 0; x < W; x++, p++) skyCache[p] = skyPixel(x, y, cam, palette, skyRows);
+      cacheKey = key;
+    }
+    prevKey = key;
+    const cached = key === cacheKey;
 
-    for (let y = 0; y < H; y++) {
+    for (let y = 0, p = 0; y < H; y++) {
       const ty = y / H;
-      const dy = ty - sunY;
       const bgMix = clamp01((ty - 0.74) * 2);
-      const row = (y & 7) * 8;
-      for (let x = 0; x < W; x++) {
-        let r: number;
-        let g: number;
-        let b: number;
+      const row = (y & 7) << 3;
+      for (let x = 0; x < W; x++, p++) {
         // The nearest range the pixel is below wins; each range fully overwrites what is behind it.
         let j = 2;
         while (j >= 0 && ty <= tops[j * W + x]) j--;
-        if (j >= 0) {
-          const k = (ty - tops[j * W + x]) * 4;
-          const a = clamp01(HAZE[j] * (1 - k));
-          const l = layers[j];
-          const lr = l[0] + (haze[0] - l[0]) * a;
-          const lg = l[1] + (haze[1] - l[1]) * a;
-          const lb = l[2] + (haze[2] - l[2]) * a;
-          r = lr + (bg[0] - lr) * bgMix;
-          g = lg + (bg[1] - lg) * bgMix;
-          b = lb + (bg[2] - lb) * bgMix;
-        } else {
-          r = skyRows[y * 3];
-          g = skyRows[y * 3 + 1];
-          b = skyRows[y * 3 + 2];
-          const dx = (x / W - sunX) * aspect;
-          const dist = Math.sqrt(dx * dx + dy * dy);
-          if (dist < sunR) {
-            const m = clamp01((dist / sunR) * 0.6);
-            r = sun[0] + (haze[0] - sun[0]) * m;
-            g = sun[1] + (haze[1] - sun[1]) * m;
-            b = sun[2] + (haze[2] - sun[2]) * m;
-          } else if (dist < sunR * 2.4) {
-            const m = clamp01((1 - (dist - sunR) / (sunR * 1.4)) * 0.35);
-            r += (haze[0] - r) * m;
-            g += (haze[1] - g) * m;
-            b += (haze[2] - b) * m;
-          }
-          if (stars && ty < 0.35) {
-            const h = Math.sin(x * 12.9898 + y * 78.233 + starShift) * 43758.5;
-            if (h - Math.floor(h) > 0.996) {
-              r += (255 - r) * 0.7;
-              g += (255 - g) * 0.7;
-              b += (255 - b) * 0.7;
-            }
-          }
+        if (j < 0) {
+          px[p] = cached ? skyCache[p] : skyPixel(x, y, cam, palette, skyRows);
+          continue;
         }
-
-        const th = BAYER[row + (x & 7)];
-        const i = (y * W + x) * 4;
-        d[i] = quantise(r, th);
-        d[i + 1] = quantise(g, th);
-        d[i + 2] = quantise(b, th);
-        d[i + 3] = 255;
+        const k = (ty - tops[j * W + x]) * 4;
+        const a = clamp01(HAZE[j] * (1 - k));
+        const l = layers[j];
+        const lr = l[0] + (haze[0] - l[0]) * a;
+        const lg = l[1] + (haze[1] - l[1]) * a;
+        const lb = l[2] + (haze[2] - l[2]) * a;
+        px[p] = pack(lr + (bg[0] - lr) * bgMix, lg + (bg[1] - lg) * bgMix, lb + (bg[2] - lb) * bgMix, DITHER[row + (x & 7)]);
       }
     }
-    if (marker) drawMarker(d, marker.u, marker.alpha, cam, scheme);
+    if (marker) drawMarker(marker.u, marker.alpha, cam, scheme);
     ctx!.putImageData(img, 0, 0);
   }
 

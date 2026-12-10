@@ -74,7 +74,11 @@ export function RidgeHome({ data }: { data: GithubData }) {
   const shortcut = useKeyboardHints();
 
   const [stop, setStop] = useState<StopIndex>(0);
-  const [paletteOpen, setPaletteOpen] = useState(false);
+  const [paletteQuery, setPaletteQuery] = useState<string | null>(null);
+  const paletteOpen = paletteQuery !== null;
+  const setPaletteOpen = useCallback((open: boolean) => {
+    setPaletteQuery((query) => open ? (query ?? "") : null);
+  }, []);
   const [openRepo, setOpenRepo] = useState<string | null>(null);
   // The prerender and first render use the snapshot; GitHub's live list replaces it after mount.
   const [repos, setRepos] = useState(data.repos);
@@ -167,6 +171,21 @@ export function RidgeHome({ data }: { data: GithubData }) {
     const stops = stopRefs.current;
     // Summit label size and leader length, measured on resize so place() never forces layout.
     let label = { w: 0, h: 0, leader: 0, flip: false };
+    // The viewport, cached from the full-screen canvas's own box: reading innerWidth per frame would force layout,
+    // and before mount the stacked static page can widen a phone's layout viewport.
+    let vw = window.innerWidth;
+    let vh = window.innerHeight;
+    // The canvas is on screen (not hidden by the static layout or moved away): only then does the sky drift.
+    let onScreen = false;
+    // Per-frame style writes go out only when the value changed.
+    const written = new WeakMap<HTMLElement, Record<string, string>>();
+    const write = (el: HTMLElement, prop: string, value: string) => {
+      let last = written.get(el);
+      if (!last) written.set(el, (last = {}));
+      if (last[prop] === value) return;
+      last[prop] = value;
+      el.style.setProperty(prop, value);
+    };
 
     // The label and its leader stand above the biggest week's peak. Where they would cross the Activity copy
     // (phones, or a peak under the text), lower the range until the peak clears every block above it.
@@ -177,14 +196,14 @@ export function RidgeHome({ data }: { data: GithubData }) {
       label = { w: el.offsetWidth, h: el.offsetHeight, leader: parseFloat(getComputedStyle(el).getPropertyValue("--leader")) || 0, flip: false };
       renderer.fitSummitBelow(0);
       const s = renderer.summit(1);
-      const x = s.x * window.innerWidth;
+      const x = s.x * vw;
       // Which side the label stands on is fixed by where it rests, so it never flips (and jumps its width) mid-pan.
-      label.flip = x + label.w > window.innerWidth - 16;
+      label.flip = x + label.w > vw - 16;
       el.dataset.flip = String(label.flip);
       const left = label.flip ? x - label.w : x;
       const right = left + label.w;
       const gap = 8;
-      let peak = s.y * window.innerHeight;
+      let peak = s.y * vh;
       for (const block of ridge.children) {
         if (!(block instanceof HTMLElement) || "graph" in block.dataset) continue;
         const top = block.offsetTop;
@@ -192,7 +211,7 @@ export function RidgeHome({ data }: { data: GithubData }) {
         if (beside || top >= peak + gap) continue;
         peak = Math.max(peak, top + block.offsetHeight + gap + label.h + label.leader);
       }
-      renderer.fitSummitBelow(peak / window.innerHeight);
+      renderer.fitSummitBelow(peak / vh);
     };
 
     // The hovered (or tapped, or explorer-picked) week. Its marker glides along the ridge in year position `u`,
@@ -230,12 +249,12 @@ export function RidgeHome({ data }: { data: GithubData }) {
     const placeTip = () => {
       if (!tip) return;
       const alpha = hoverAlpha();
-      tip.style.opacity = String(alpha);
+      write(tip, "opacity", String(alpha));
       if (!alpha || !renderer) return;
       // The exact (unsnapped) crest, so the readout slides smoothly instead of stepping a pixel column at a time.
       const c = renderer.crestAt(hover.u, a.cam, true);
-      const x = c.x * window.innerWidth;
-      tip.style.transform = `translate(${Math.min(window.innerWidth - 190, x + 14)}px, ${c.y * window.innerHeight - 64}px)`;
+      const x = c.x * vw;
+      write(tip, "transform", `translate(${Math.min(vw - 190, x + 14)}px, ${c.y * vh - 64}px)`);
     };
 
     const place = () => {
@@ -243,8 +262,10 @@ export function RidgeHome({ data }: { data: GithubData }) {
       stops.forEach((el, i) => {
         if (!el) return;
         const o = Math.max(0, 1 - Math.abs(cam - i) * 1.8);
-        el.style.opacity = String(o);
-        el.style.transform = `translateX(${(i - cam) * 38}vw)`;
+        write(el, "transform", `translateX(${(i - cam) * 38}vw)`);
+        write(el, "opacity", String(o));
+        // Only stops in view keep a compositor layer. Visible ones keep it so their glass (a backdrop root) looks the same.
+        write(el, "will-change", o > 0 ? "transform, opacity" : "auto");
         // Only the destination is interactive: stops the camera passes on a jump stay inert.
         const live = i === a.target && o > 0.6;
         if (el.inert === live) {
@@ -259,26 +280,31 @@ export function RidgeHome({ data }: { data: GithubData }) {
         a.focusNext = null;
       }
       placeTip();
-      home.style.setProperty("--wd", `${100 + Math.min(1, cam) * 25}%`);
-      if (markRef.current) markRef.current.style.opacity = String(Math.min(1, cam * 2));
+      // Only the hero reads --wd; setting it on the hero alone keeps the rest of the page out of the style recalc.
+      const hero = headingRefs.current[0];
+      if (hero) write(hero, "--wd", `${100 + Math.min(1, cam) * 25}%`);
+      if (markRef.current) write(markRef.current, "opacity", String(Math.min(1, cam * 2)));
       const summit = summitRef.current;
       if (summit && renderer) {
         const s = renderer.summit(cam);
-        summit.style.opacity = String(clamp01(1 - Math.abs(cam - 1) * 2.5));
+        write(summit, "opacity", String(clamp01(1 - Math.abs(cam - 1) * 2.5)));
         // The text stands on the exact crest, placed with a transform: it rides the camera with the range instead of stepping
-        // a pixel column at a time (and bobbing along the slope between steps).
-        const x = s.x * window.innerWidth;
-        const top = s.y * window.innerHeight - label.h - label.leader + 4;
-        summit.style.transform = `translate(${x}px, ${top}px)`;
+        // a pixel column at a time (and bobbing along the slope between steps), and moves without a layout.
+        const x = s.x * vw;
+        const top = s.y * vh - label.h - label.leader + 4;
+        write(summit, "transform", `translate3d(${x}px, ${top}px, 0)`);
         // The 1px leader reaches the range as drawn in the column it crosses, ending a few pixels into its first row.
-        const row = renderer.frontRow((x + (label.flip ? -0.5 : 0.5)) / window.innerWidth);
-        const lead = row === null ? label.leader : Math.max(0, row * window.innerHeight + 4 - top - label.h);
-        summit.style.setProperty("--lead", `${lead}px`);
+        const row = renderer.frontRow((x + (label.flip ? -0.5 : 0.5)) / vw);
+        const lead = row === null ? label.leader : Math.max(0, row * vh + 4 - top - label.h);
+        write(summit, "--lead", `${lead}px`);
       }
     };
-    const draw = () => {
+    const paint = () => {
       const alpha = hoverAlpha();
       renderer?.draw({ cam: a.cam, t: a.t, scheme: a.light ? "light" : "dark", marker: alpha ? { u: hover.u, alpha } : null });
+    };
+    const draw = () => {
+      if (onScreen) paint();
     };
 
     // Full rate while the camera moves, ~20 fps for the idle drift, stopped when paused, reduced or hidden.
@@ -286,9 +312,9 @@ export function RidgeHome({ data }: { data: GithubData }) {
       a.raf = 0;
       if (document.hidden) return;
       // Ease until the last step is under a quarter pixel (the summit moves a viewport width per stop), so arriving never snaps.
-      const moving = Math.abs(a.target - a.cam) * window.innerWidth > 0.25;
+      const moving = Math.abs(a.target - a.cam) * vw > 0.25;
       const gliding = hoverMoving();
-      const drifting = !a.paused && !a.reduce;
+      const drifting = !a.paused && !a.reduce && onScreen;
       // Idle frames wait for the drift's own 50 ms beat, not 50 ms after the last camera frame, so arriving never skips a step.
       if (!moving && !gliding && drifting && now - a.tick < 50) {
         a.raf = requestAnimationFrame(frame);
@@ -315,12 +341,28 @@ export function RidgeHome({ data }: { data: GithubData }) {
 
     let live = true;
     const resize = () => {
-      if (!live) return;
-      renderer?.resize(window.innerWidth, window.innerHeight);
+      if (!live || !vw || !vh) return;
+      renderer?.resize(vw, vh);
       fitSummit();
-      draw();
+      // Resizing clears the canvas; the visibility observer reports a task later, so repaint now.
+      paint();
       place();
     };
+    // The canvas fills the viewport once the page is live, so its box is the viewport size (it is 0 while hidden).
+    const sized = new ResizeObserver(([entry]) => {
+      const { width, height } = entry.contentRect;
+      if (!width || !height) return;
+      vw = width;
+      vh = height;
+      resize();
+    });
+    const seen = new IntersectionObserver(([entry]) => {
+      onScreen = entry.isIntersecting;
+      if (!onScreen) return;
+      a.last = 0;
+      draw();
+      kick();
+    });
 
     const fromHash = () => {
       const { hash } = window.location;
@@ -334,10 +376,25 @@ export function RidgeHome({ data }: { data: GithubData }) {
     const onKey = (e: KeyboardEvent) => {
       if ((e.metaKey || e.ctrlKey) && !e.altKey && e.key.toLowerCase() === "k") {
         e.preventDefault();
-        setPaletteOpen((open) => !open);
+        setPaletteQuery((query) => query === null ? "" : null);
         return;
       }
-      if (paletteOpenRef.current || e.defaultPrevented || e.metaKey || e.ctrlKey || e.altKey) return;
+      if (e.defaultPrevented || e.metaKey || e.ctrlKey || e.altKey) return;
+      if (paletteOpenRef.current) {
+        // The mounted dialog handles its own keys before they reach this listener.
+        if (e.isComposing) return;
+        if (e.key === "Escape") {
+          e.preventDefault();
+          setPaletteOpen(false);
+        } else if (e.key.length === 1 || e.key === "Backspace") {
+          e.preventDefault();
+          setPaletteQuery((query) => {
+            if (query === null) return null;
+            return e.key === "Backspace" ? query.slice(0, -1) : query + e.key;
+          });
+        }
+        return;
+      }
       if ((e.target as Element | null)?.closest?.("input, textarea, select, [contenteditable]")) return;
       if (e.key === "ArrowRight" || e.key === "]") go(a.target + 1);
       else if (e.key === "ArrowLeft" || e.key === "[") go(a.target - 1);
@@ -417,8 +474,8 @@ export function RidgeHome({ data }: { data: GithubData }) {
       if (e.pointerType === "touch" && e.type === "pointermove") return;
       if (!nearActivity()) return hideWeek();
       if ((e.target as Element | null)?.closest?.("a, button, h2, p, dl, header, nav, dialog")) return hideWeek();
-      const u = renderer.ridgeU(e.clientX / window.innerWidth, a.cam);
-      if (u < 0 || u > 1 || e.clientY < window.innerHeight * 0.45) return hideWeek();
+      const u = renderer.ridgeU(e.clientX / vw, a.cam);
+      if (u < 0 || u > 1 || e.clientY < vh * 0.45) return hideWeek();
       const wi = Math.round(u * (weeks.length - 1));
       if (e.type === "pointerdown") {
         weekRef.current = wi;
@@ -437,17 +494,17 @@ export function RidgeHome({ data }: { data: GithubData }) {
       }
     };
 
-    resize();
+    // The canvas shows once the page is live; the observers then size it, draw it and start the drift.
+    sized.observe(canvas);
+    seen.observe(canvas);
     // Mona Sans changes the copy's line breaks, so fit the summit again once it loads.
     document.fonts?.ready.then(resize);
     fromHash();
     a.cam = a.target;
     place();
-    draw();
     kick();
     setNow(new Date());
 
-    window.addEventListener("resize", resize);
     window.addEventListener("hashchange", fromHash);
     window.addEventListener("popstate", fromHash);
     window.addEventListener("keydown", onKey);
@@ -462,7 +519,8 @@ export function RidgeHome({ data }: { data: GithubData }) {
       cancelAnimationFrame(a.raf);
       a.raf = 0;
       kickRef.current = () => {};
-      window.removeEventListener("resize", resize);
+      sized.disconnect();
+      seen.disconnect();
       window.removeEventListener("hashchange", fromHash);
       window.removeEventListener("popstate", fromHash);
       window.removeEventListener("keydown", onKey);
@@ -473,7 +531,7 @@ export function RidgeHome({ data }: { data: GithubData }) {
       window.removeEventListener("pointerdown", onPointer);
       document.removeEventListener("visibilitychange", onVisibility);
     };
-  }, [data.calendar.start, go, weeks]);
+  }, [data.calendar.start, go, setPaletteOpen, weeks]);
 
   // Media and drift settings feed the loop without restarting it.
   useEffect(() => {
@@ -659,7 +717,7 @@ export function RidgeHome({ data }: { data: GithubData }) {
         ))}
       </nav>
 
-      <CommandPalette open={paletteOpen} onOpenChange={setPaletteOpen} data={liveData} onGoStop={go} onOpenRepo={openRepoByName} />
+      <CommandPalette open={paletteOpen} initialQuery={paletteQuery ?? ""} onOpenChange={setPaletteOpen} data={liveData} onGoStop={go} onOpenRepo={openRepoByName} />
     </div>
   );
 }

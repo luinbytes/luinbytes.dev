@@ -929,6 +929,7 @@ class RidgeFixesTests(unittest.TestCase):
         pending = self.hold_github(page, "")
         page.keyboard.press("/")
         palette = page.get_by_role("dialog", name="Go anywhere")
+        expect(palette.get_by_role("combobox")).to_be_focused()
         selected = palette.get_by_role("option", selected=True).locator("b")
         target = SNAPSHOT["repos"][2]["name"]
         for _ in range(6):  # Past the four sections to the third project.
