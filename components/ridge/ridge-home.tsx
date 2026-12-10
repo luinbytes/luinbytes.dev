@@ -167,14 +167,13 @@ export function RidgeHome({ data }: { data: GithubData }) {
     }
     const stops = stopRefs.current;
     // Summit label size and leader length, measured on resize so place() never forces layout.
-    let label = { w: 0, h: 0, leader: 0 };
+    let label = { w: 0, h: 0, leader: 0, flip: false };
     // The viewport, cached from the full-screen canvas's own box: reading innerWidth per frame would force layout,
     // and before mount the stacked static page can widen a phone's layout viewport.
     let vw = window.innerWidth;
     let vh = window.innerHeight;
     // The canvas is on screen (not hidden by the static layout or moved away): only then does the sky drift.
     let onScreen = false;
-    const labelFlips = (x: number) => x + label.w > vw - 16;
     // Per-frame style writes go out only when the value changed.
     const written = new WeakMap<HTMLElement, Record<string, string>>();
     const write = (el: HTMLElement, prop: string, value: string) => {
@@ -191,11 +190,14 @@ export function RidgeHome({ data }: { data: GithubData }) {
       const el = summitRef.current;
       const ridge = stops[1];
       if (!renderer || !el || !ridge) return;
-      label = { w: el.offsetWidth, h: el.offsetHeight, leader: parseFloat(getComputedStyle(el, "::after").height) || 0 };
+      label = { w: el.offsetWidth, h: el.offsetHeight, leader: parseFloat(getComputedStyle(el).getPropertyValue("--leader")) || 0, flip: false };
       renderer.fitSummitBelow(0);
       const s = renderer.summit(1);
       const x = s.x * vw;
-      const left = labelFlips(x) ? x - label.w : x;
+      // Which side the label stands on is fixed by where it rests, so it never flips (and jumps its width) mid-pan.
+      label.flip = x + label.w > vw - 16;
+      el.dataset.flip = String(label.flip);
+      const left = label.flip ? x - label.w : x;
       const right = left + label.w;
       const gap = 8;
       let peak = s.y * vh;
@@ -283,11 +285,15 @@ export function RidgeHome({ data }: { data: GithubData }) {
       if (summit && renderer) {
         const s = renderer.summit(cam);
         write(summit, "opacity", String(clamp01(1 - Math.abs(cam - 1) * 2.5)));
+        // The text stands on the exact crest, placed with a transform: it rides the camera with the range instead of stepping
+        // a pixel column at a time (and bobbing along the slope between steps), and moves without a layout.
         const x = s.x * vw;
-        const flip = labelFlips(x);
-        // The leader ends a few pixels into the crest. A transform moves the label without a layout.
-        write(summit, "transform", `translate3d(${x}px, ${s.y * vh - label.h - label.leader + 4}px, 0)${flip ? " translateX(-100%)" : ""}`);
-        if (summit.dataset.flip !== String(flip)) summit.dataset.flip = String(flip);
+        const top = s.y * vh - label.h - label.leader + 4;
+        write(summit, "transform", `translate3d(${x}px, ${top}px, 0)`);
+        // The 1px leader reaches the range as drawn in the column it crosses, ending a few pixels into its first row.
+        const row = renderer.frontRow((x + (label.flip ? -0.5 : 0.5)) / vw);
+        const lead = row === null ? label.leader : Math.max(0, row * vh + 4 - top - label.h);
+        write(summit, "--lead", `${lead}px`);
       }
     };
     const paint = () => {
@@ -302,21 +308,22 @@ export function RidgeHome({ data }: { data: GithubData }) {
     const frame = (now: number) => {
       a.raf = 0;
       if (document.hidden) return;
-      const moving = Math.abs(a.target - a.cam) > 0.002;
+      // Ease until the last step is under a quarter pixel (the summit moves a viewport width per stop), so arriving never snaps.
+      const moving = Math.abs(a.target - a.cam) * vw > 0.25;
       const gliding = hoverMoving();
       const drifting = !a.reduce && onScreen;
-      if (!moving && !gliding && drifting && now - a.last < 50) {
+      // Idle frames wait for the drift's own 50 ms beat, not 50 ms after the last camera frame, so arriving never skips a step.
+      if (!moving && !gliding && drifting && now - a.tick < 50) {
         a.raf = requestAnimationFrame(frame);
         return;
       }
       const dt = Math.min(34, a.last ? now - a.last : 16.7);
       if (moving) a.cam += (a.target - a.cam) * (1 - Math.pow(0.93, dt / 16.7));
-      else {
-        a.cam = a.target;
-        if (drifting && now - a.tick >= 50) {
-          a.t += 1.2;
-          a.tick = now;
-        }
+      else a.cam = a.target;
+      // The drift keeps its 50 ms step through pans too, so a stop's range is already drifting as it arrives.
+      if (drifting && now - a.tick >= 50) {
+        a.t += 1.2;
+        a.tick = now;
       }
       stepHover(dt);
       draw();

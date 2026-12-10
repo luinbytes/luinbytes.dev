@@ -76,7 +76,7 @@ test("summit is the biggest week, above the baseline, and pans with the camera",
   assert.ok(Math.abs(r.summit(2).x - (s.x - 1)) < 1e-12);
   // Mid-year the weekly curve replaces the procedural range entirely.
   assert.ok(Math.abs(s.y - ridgeTop(shape.level(40 / 52))) < 1e-12);
-  assert.deepEqual(r.crest(40, 1), { x: s.x, y: s.y });
+  assert.deepEqual(r.crestAt(40 / 52, 1, true), { x: s.x, y: s.y });
 });
 
 // The drawn front-range top in column `x`, computed the prototype's way (see prototypeRender below).
@@ -101,14 +101,20 @@ test("summit sits on the drawn crest when the biggest week is at the year's edge
     r.draw({ cam, t, scheme: "dark" });
     const s = r.summit(cam);
     assert.equal(s.week, 52);
-    const column = Math.round(s.x * W);
-    assert.equal(s.x, column / W, "summit x is a drawn column");
-    assert.ok(Math.abs(column / W - weekX(createRidgeShape(weeks), 52, cam)) < 1 / W);
-    const drawn = prototypeFrontTop(weeks, 1024, 640, column, cam, t);
+    // The exact week position (unsnapped, so the label glides with the camera), on the drawn range's own height there.
+    assert.ok(Math.abs(s.x - weekX(createRidgeShape(weeks), 52, cam)) < 1e-12, "summit x is its week");
+    const drawn = prototypeFrontTop(weeks, 1024, 640, s.x * W, cam, t);
     assert.ok(Math.abs(s.y - drawn) < 1e-12, `cam ${cam} t ${t}: summit ${s.y} vs drawn ${drawn}`);
+    // The leader (1 CSS px either side of x, as the label flips) reaches the first front-range row drawn in the very column it crosses.
+    for (const px of [s.x * 1024 + 0.5, s.x * 1024 - 0.5]) {
+      const row = Math.floor(prototypeFrontTop(weeks, 1024, 640, Math.floor(px / 4), cam, t) * 160) + 1;
+      assert.equal(r.frontRow(px / 1024), row / 160, `cam ${cam} t ${t}: leader at ${px}px`);
+    }
     // The unblended curve would have put the leader elsewhere.
     assert.ok(Math.abs(ridgeTop(createRidgeShape(weeks).level(1)) - drawn) > 1e-3);
   }
+  assert.equal(r.frontRow(-0.001), null);
+  assert.equal(r.frontRow(1), null);
   // Fitting below a line uses the same blended height.
   r.draw({ cam: 1, t: 31.2, scheme: "dark" });
   r.fitSummitBelow(0.6);
