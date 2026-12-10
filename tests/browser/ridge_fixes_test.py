@@ -101,29 +101,13 @@ READ_SUMMIT = """() => {
   return { cam: 1 - parseFloat(ridge.style.transform.slice('translateX('.length)) / 38, x: box.left, y: box.top,
     opacity: Number(label.style.opacity), flip: label.dataset.flip };
 }"""
-# The drift clock lives only in the page's animation state (a React ref), so read it through the home element's fiber.
-# Records it and the camera now and on every frame after, until stop `rest` comes to rest and 10 more frames pass.
-SAMPLE_DRIFT = """(rest) => {
-  const home = document.querySelector('[data-home]');
-  const key = Object.keys(home).find((k) => k.startsWith('__reactFiber$'));
-  let anim = null;
-  for (let f = home[key]; f && !anim; f = f.return) {
-    for (let h = f.memoizedState; h && typeof h === 'object' && 'next' in h; h = h.next) {
-      const c = h.memoizedState?.current;
-      if (c && typeof c === 'object' && 'cam' in c && 't' in c && 'target' in c) { anim = c; break; }
-    }
-  }
-  if (!anim) throw new Error('no animation state found');
-  const samples = [];
-  let after = 0;
-  window.__drift = new Promise((resolve) => {
-    const tick = (now) => {
-      samples.push({ now, t: anim.t, cam: anim.cam, target: anim.target });
-      if (document.querySelector(`main section[data-stop="${rest}"]`).style.opacity === '1') after++;
-      if (after > 10 || samples.length >= 300) resolve(samples); else requestAnimationFrame(tick);
-    };
-    tick(performance.now());
-  });
+# A hash of every canvas pixel.
+READ_CANVAS = """() => {
+  const canvas = document.querySelector('canvas');
+  const d = canvas.getContext('2d').getImageData(0, 0, canvas.width, canvas.height).data;
+  let h = 2166136261;
+  for (let i = 0; i < d.length; i++) h = Math.imul(h ^ d[i], 16777619);
+  return { canvas: h >>> 0 };
 }"""
 # Where the summit's leader ends against the range as drawn in the canvas column it crosses. The first front-range row is
 # found from the pixels: the row from which the column is exactly the front range's own colours (its layer hazed towards its
@@ -542,29 +526,29 @@ class RidgeFixesTests(unittest.TestCase):
                 page.close()
 
     def test_drift_runs_through_arrivals(self) -> None:
-        page = self.new_page(viewport={"width": 1440, "height": 900}, color_scheme="dark", reduced_motion="no-preference")
-        self.goto_home(page)
-        self.settle(page, 0)
-        for key, rest in (("3", 2), ("4", 3), ("1", 0)):
-            page.evaluate(SAMPLE_DRIFT, rest)
+        # One page pans into the stop; the other has sat on it all along. On the same stepped clock, the range drifts the
+        # same in both: the pan neither holds the drift back nor makes it jump when the camera settles.
+        for origin, stop, key in (("#activity", 2, "3"), ("#projects", 3, "4")):
+            page = self.clocked_page(viewport={"width": 1440, "height": 900}, color_scheme="dark", reduced_motion="no-preference")
+            self.goto_home(page, origin)
             page.keyboard.press(key)
-            frames = page.evaluate("window.__drift")
-            moving = [f for f in frames if f["cam"] != f["target"]]
-            self.assertGreater(len(moving), 20, f"stop {rest}: no pan")
-            # The drift steps every 50 ms, through the pan and on into the rest, never waiting for the camera.
-            steps = [b for a, b in zip(frames, frames[1:]) if b["t"] != a["t"]]
-            self.assertEqual({round(b["t"] - a["t"], 6) for a, b in zip(frames, frames[1:]) if b["t"] != a["t"]}, {1.2}, "drift jumped")
-            times = [moving[0]["now"]] + [s["now"] for s in steps] + [frames[-1]["now"]]
-            longest = max(b - a for a, b in zip(times, times[1:]))
-            self.assertLess(longest, 100, f"stop {rest}: drift held still for {longest:.0f} ms")
-            self.assertGreaterEqual(moving[-1]["t"] - moving[0]["t"], 1.2 * (len(moving) // 6), f"stop {rest}: drift stalled during the pan")
+            panned = page.evaluate(step(READ_CANVAS), {"rest": stop, "extra": 12})
+            page.close()
+            settled = next(i for i, f in enumerate(panned) if f["rest"])
+            self.assertGreater(settled, 40, f"stop {stop}: no pan")
+            page = self.clocked_page(viewport={"width": 1440, "height": 900}, color_scheme="dark", reduced_motion="no-preference")
+            self.goto_home(page, ["#", "#activity", "#projects", "#contact"][stop])
+            still = page.evaluate(step(READ_CANVAS), {"count": len(panned) - 1})
+            page.close()
+            # At rest both draw every 50 ms (4 frames), the panned page from the frame it settled on.
+            for i in range(settled, len(panned), 4):
+                self.assertEqual(panned[i]["canvas"], still[i]["canvas"], f"stop {stop}, {i - settled} frames after settling: the drift is out of step")
+            self.assertEqual(len({panned[i]["canvas"] for i in range(settled, len(panned), 4)}), 4, f"stop {stop}: the range is not drifting")
 
         # Reduced motion keeps the range still.
-        page = self.new_page(viewport={"width": 1440, "height": 900}, color_scheme="dark", reduced_motion="reduce")
-        self.goto_home(page)
-        page.evaluate(SAMPLE_DRIFT, 2)
-        page.keyboard.press("3")
-        self.assertEqual(len({f["t"] for f in page.evaluate("window.__drift")}), 1, "drift ran under reduced motion")
+        page = self.clocked_page(viewport={"width": 1440, "height": 900}, color_scheme="dark", reduced_motion="reduce")
+        self.goto_home(page, "#projects")
+        self.assertEqual(len({f["canvas"] for f in page.evaluate(step(READ_CANVAS), {"count": 20})}), 1, "drift ran under reduced motion")
 
     def test_reduced_motion_jumps_the_marker_and_readout(self) -> None:
         page = self.new_page(viewport={"width": 1440, "height": 900}, color_scheme="dark", reduced_motion="reduce")
