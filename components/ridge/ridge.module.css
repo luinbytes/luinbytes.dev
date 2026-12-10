@@ -273,14 +273,16 @@
 /* The week explorer covers the range under the copy; focus outlines the range and the tip names the week. */
 .graph { position: absolute; inset: 45% 5% 8%; z-index: -1; border-radius: 12px; }
 
+/* Placed (transform) and faded (opacity) every frame from the hover marker, so no CSS transition here. */
 .tip {
   position: fixed;
+  top: 0;
+  left: 0;
   z-index: 4;
   padding: 8px 12px;
   border-radius: 8px;
   opacity: 0;
   pointer-events: none;
-  transition: opacity .2s;
   font-variant-numeric: tabular-nums;
 }
 .tip div:first-child { color: var(--ink); font-size: 14px; }
@@ -385,5 +387,5 @@
 }
 
 @media (prefers-reduced-motion: reduce) {
-  .hero, .summit, .tip, .wp i { transition: none; }
+  .hero, .summit, .wp i { transition: none; }
 }
