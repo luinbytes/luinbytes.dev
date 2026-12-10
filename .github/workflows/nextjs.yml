@@ -17,7 +17,7 @@ concurrency:
 jobs:
   # Deploy gate: audit, lint and unit tests here, the build in `build`. The browser suite
   # also runs on PRs (checks.yml); on master pushes it runs in the separate `browser`
-  # job below, in parallel, so the push keeps its coverage without gating the deploy.
+  # job below, in parallel with this one, and `deploy` waits for both.
   verify:
     runs-on: ubuntu-latest
     timeout-minutes: 10
@@ -35,9 +35,9 @@ jobs:
       - run: npm run lint
       - run: npm run test:unit
 
-  # Full browser suite on every master push (WORKFLOW.md section 5). Deliberately not
-  # a dependency of `build` or `deploy`: the deploy stays fast, and a failure here
-  # surfaces on the run without holding the site back.
+  # Full browser suite on every master push (WORKFLOW.md section 5). It runs in
+  # parallel with verify, refresh and build from the start of the run; `deploy`
+  # depends on it, so a failure here holds the deployment, not the pipeline.
   browser:
     if: github.ref == 'refs/heads/master'
     runs-on: ubuntu-latest
@@ -160,7 +160,7 @@ jobs:
       name: github-pages
       url: ${{ steps.deployment.outputs.page_url }}
     runs-on: ubuntu-latest
-    needs: build
+    needs: [build, browser]
     steps:
       - name: Deploy to GitHub Pages
         id: deployment
