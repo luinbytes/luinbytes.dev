@@ -567,7 +567,8 @@ class RidgeFixesTests(unittest.TestCase):
         slider = self.stop(page, 1).get_by_role("slider", name="Weekly contributions")
         week, count = slider.get_attribute("aria-valuetext").split(": ")
         expect(tip).to_contain_text(week)
-        expect(tip).to_contain_text(count)
+        # The slider adds ", busiest week" at the peak; the tooltip shows the count alone.
+        expect(tip).to_contain_text(count.removesuffix(", busiest week"))
 
     # 6. Without the script, the prerendered page is a readable static layout.
     def test_failed_script_leaves_a_static_readable_page(self) -> None:
