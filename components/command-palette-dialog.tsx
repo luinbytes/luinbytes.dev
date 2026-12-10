@@ -8,6 +8,7 @@ import { useKeyboardHints } from "./use-keyboard-hints";
 import styles from "./command-palette.module.css";
 
 type PaletteDialogProps = {
+  initialQuery: string;
   onOpenChange(open: boolean): void;
   data: GithubData;
   onGoStop(index: StopIndex): void;
@@ -84,14 +85,14 @@ function Preview({ item, showKeys }: { item: PaletteItem; showKeys: boolean }) {
   }
 }
 
-export function PaletteDialog({ onOpenChange, data, onGoStop, onOpenRepo }: PaletteDialogProps) {
+export function PaletteDialog({ initialQuery, onOpenChange, data, onGoStop, onOpenRepo }: PaletteDialogProps) {
   const shortcut = useKeyboardHints();
   const dialogRef = useRef<HTMLDialogElement>(null);
   const inputRef = useRef<HTMLInputElement>(null);
   const closeRef = useRef<HTMLButtonElement>(null);
   const selectedRef = useRef<HTMLDivElement>(null);
   const listId = useId();
-  const [query, setQuery] = useState("");
+  const [query, setQuery] = useState(initialQuery);
   // Selection follows the item, not its row: the live repo list can reorder results while the palette is open.
   const [selectedKey, setSelectedKey] = useState<string | null>(null);
   const { source, maxMonthTotal } = useMemo(() => {
