@@ -262,7 +262,9 @@ class RidgeFixesTests(unittest.TestCase):
             # The ported maths agrees with the page's own summit leader, which ends 4px into the biggest week's crest.
             summit = page.evaluate("""() => {
               const el = document.querySelector('[data-home] > [aria-hidden="true"]:has(> b)');
-              return { x: parseFloat(el.style.left), y: parseFloat(el.style.top) + el.offsetHeight + parseFloat(getComputedStyle(el, '::after').height) - 4 };
+              // The label is placed by translate3d(x, y, 0), with translateX(-100%) appended when it flips.
+              const [, x, y] = el.style.transform.match(/translate3d\\(([^,]+)px, ([^,]+)px/);
+              return { x: parseFloat(x), y: parseFloat(y) + el.offsetHeight + parseFloat(getComputedStyle(el, '::after').height) - 4 };
             }""")
             self.assertAlmostEqual(summit["y"] / 900, front_top(summit["x"] / 1440, 1.6), delta=0.5 / 900)
 
@@ -731,6 +733,7 @@ class RidgeFixesTests(unittest.TestCase):
         pending = self.hold_github(page, "")
         page.keyboard.press("/")
         palette = page.get_by_role("dialog", name="Go anywhere")
+        expect(palette.get_by_role("combobox")).to_be_focused()
         selected = palette.get_by_role("option", selected=True).locator("b")
         target = SNAPSHOT["repos"][2]["name"]
         for _ in range(6):  # Past the four sections to the third project.

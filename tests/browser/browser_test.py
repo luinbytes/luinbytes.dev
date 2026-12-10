@@ -20,6 +20,7 @@ from playwright.sync_api import Page, expect, sync_playwright
 STOPS = ("Home", "Activity", "Projects", "Contact")
 LEGACY_HASHES = ("#arrival", "#ridge", "#camp", "#signal")
 SEARCH_LABEL = "Search projects, sections and months"
+PALETTE_CHUNK = re.compile(r"/assets/command-palette-dialog-[^/]+\.js$")
 MAC_USER_AGENT = "Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) Chrome/149.0.0.0 Safari/537.36"
 WINDOWS_USER_AGENT = "Mozilla/5.0 (Windows NT 10.0; Win64; x64) Chrome/149.0.0.0 Safari/537.36"
 EMAIL = "0x6c75@gmail.com"
@@ -80,6 +81,14 @@ def wait_for_preview(server: subprocess.Popen, base_url: str) -> None:
 
 
 class GeneratedArtifactTests(unittest.TestCase):
+    def test_global_styles_load_first_without_luin_sans_preload(self) -> None:
+        for name in ("index", "privacy", "404"):
+            with self.subTest(page=name):
+                html = Path(f"out/{name}.html").read_text()
+                styles = re.findall(r'<link rel="stylesheet"[^>]+href="([^"]+)"', html)
+                self.assertRegex(styles[0], r"^/assets/globals-[^/]+\.css$")
+                self.assertNotRegex(html, r'<link rel="preload"[^>]+luin-sans-[^"]+\.woff2')
+
     def test_prerender_omits_keyboard_hints(self) -> None:
         html = Path("out/index.html").read_text()
         for hint in ("⌘", "Ctrl K", "aria-keyshortcuts", "or → for the next section"):
@@ -199,7 +208,7 @@ class ProductionTests(unittest.TestCase):
         self.assertTrue(page.evaluate("""async () => {
             await document.fonts.ready;
             return [...document.fonts].some(font =>
-                font.family === 'Mona Sans Variable' && font.status === 'loaded');
+                font.family === 'Luin Sans' && font.status === 'loaded');
         }"""))
         # Walk every stop and the palette after the live repo swap, so runtime styling runs under the policy.
         expect(page.locator("[data-repos='live']")).to_have_count(1)
@@ -351,7 +360,8 @@ class ProductionTests(unittest.TestCase):
         for shortcut in ("Meta+k", "Control+k"):
             with self.subTest(shortcut=shortcut):
                 page = self.new_page(reduced_motion="reduce")
-                self.goto_home(page)
+                with page.expect_request(PALETTE_CHUNK):
+                    self.goto_home(page)
                 page.keyboard.press(shortcut)
                 palette = page.get_by_role("dialog", name="Go anywhere")
                 expect(palette).to_be_visible()
@@ -369,6 +379,51 @@ class ProductionTests(unittest.TestCase):
                 link = page.get_by_role("link", name="View on GitHub")
                 expect(link).to_be_visible()
                 expect(link).to_have_attribute("href", expected_repo["url"])
+
+    def test_palette_keys_while_the_dialog_chunk_loads(self) -> None:
+        for cancel in (False, True):
+            with self.subTest(cancel=cancel):
+                page = self.new_page(reduced_motion="reduce")
+                held = []
+                page.route(PALETTE_CHUNK, lambda route: held.append(route))
+                page.add_init_script("""window.requestIdleCallback = callback => {
+                    window.runIdle = callback;
+                    return 1;
+                };""")
+                page.goto(f"{self.base_url}/", wait_until="domcontentloaded")
+                expect(page.locator("[data-home][data-ready]")).to_have_count(1)
+                page.wait_for_function("typeof window.runIdle === 'function'")
+                self.assertEqual(held, [])
+                with page.expect_request(PALETTE_CHUNK) as chunk:
+                    page.evaluate("window.runIdle()")
+
+                palette = page.get_by_role("dialog", name="Go anywhere")
+                search = palette.get_by_role("combobox", name=SEARCH_LABEL)
+                page.keyboard.press("/")
+                for key in "rust":
+                    page.keyboard.press(key)
+                expect(palette).to_have_count(0)
+                if cancel:
+                    page.keyboard.press("Escape")
+                held[0].continue_()
+
+                if cancel:
+                    # Wait for the held module to resolve and React to paint before checking for a late open.
+                    page.evaluate("""async url => {
+                        await import(url);
+                        await new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(resolve)));
+                    }""", chunk.value.url)
+                    expect(palette).to_have_count(0)
+                    page.keyboard.press("Meta+k")
+                expect(search).to_be_focused()
+                expect(search).to_have_value("" if cancel else "rust")
+
+    def test_plain_pages_ship_no_scripts(self) -> None:
+        for path in ("/privacy", "/missing"):
+            with self.subTest(path=path):
+                page = self.new_page()
+                page.goto(f"{self.base_url}{path}")
+                expect(page.locator("script, link[rel=modulepreload]")).to_have_count(0)
 
     def test_contact_shows_links(self) -> None:
         page = self.new_page(reduced_motion="reduce")
