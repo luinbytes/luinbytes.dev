@@ -246,8 +246,11 @@
   text-decoration: none;
 }
 
+/* Placed (transform) every frame from the summit's crest; only its fade is a transition. */
 .summit {
   position: fixed;
+  top: 0;
+  left: 0;
   z-index: 3;
   color: var(--ink);
   font-size: 14px;
@@ -265,7 +268,7 @@
   opacity: .6;
   content: "";
 }
-.summit[data-flip="true"] { text-align: right; transform: translateX(-100%); }
+.summit[data-flip="true"] { text-align: right; translate: -100% 0; }
 .summit[data-flip="true"]::after { right: 0; left: auto; }
 .summit b { display: block; font-size: 20px; font-variant-numeric: tabular-nums; }
 .summit span { white-space: nowrap; }

@@ -63,6 +63,23 @@ COUNT_DRAWS = """(() => {
   window.__draws = 0;
   CanvasRenderingContext2D.prototype.putImageData = function (...args) { window.__draws++; return put.apply(this, args); };
 })();"""
+# Records the summit label's box and the camera (from Activity's stop transform) now and on every frame after,
+# until stop `rest` comes to rest (its opacity is exactly 1 only there) or 300 frames pass.
+SAMPLE_SUMMIT = """(rest) => {
+  const label = document.querySelector('[data-home] > [aria-hidden="true"]:has(> b)');
+  const ridge = document.querySelector('main section[data-stop="1"]');
+  const samples = [];
+  window.__summit = new Promise((resolve) => {
+    const tick = () => {
+      const box = label.getBoundingClientRect();
+      samples.push({ cam: 1 - parseFloat(ridge.style.transform.slice('translateX('.length)) / 38, x: box.left, y: box.top,
+        opacity: Number(label.style.opacity), flip: label.dataset.flip });
+      if (document.querySelector(`main section[data-stop="${rest}"]`).style.opacity === '1' || samples.length >= 300) resolve(samples);
+      else requestAnimationFrame(tick);
+    };
+    tick();
+  });
+}"""
 NEXT_FRAME = "() => new Promise((resolve) => requestAnimationFrame(() => requestAnimationFrame(resolve)))"
 # A y on the range (the topmost element, so a pointer there names a week) in screen column `x`, if any.
 GRAPH_Y = """(x) => {
@@ -262,7 +279,8 @@ class RidgeFixesTests(unittest.TestCase):
             # The ported maths agrees with the page's own summit leader, which ends 4px into the biggest week's crest.
             summit = page.evaluate("""() => {
               const el = document.querySelector('[data-home] > [aria-hidden="true"]:has(> b)');
-              return { x: parseFloat(el.style.left), y: parseFloat(el.style.top) + el.offsetHeight + parseFloat(getComputedStyle(el, '::after').height) - 4 };
+              const at = new DOMMatrix(el.style.transform);
+              return { x: at.m41, y: at.m42 + el.offsetHeight + parseFloat(getComputedStyle(el, '::after').height) - 4 };
             }""")
             self.assertAlmostEqual(summit["y"] / 900, front_top(summit["x"] / 1440, 1.6), delta=0.5 / 900)
 
@@ -356,6 +374,52 @@ class RidgeFixesTests(unittest.TestCase):
         self.assertEqual(opacity, sorted(opacity, reverse=True), "readout flickered while fading out")
         self.assertGreaterEqual(sum(0 < o < 0.9 for o in opacity), 3, f"readout popped out: {opacity}")
         self.assertIsNone(self.marker(page))
+
+    def test_summit_label_rides_the_range_into_and_out_of_activity(self) -> None:
+        page = self.new_page(viewport={"width": 1440, "height": 900}, color_scheme="dark", reduced_motion="no-preference")
+        self.goto_home(page)
+        self.settle(page, 0)
+
+        def ride(key: str, rest: int) -> list[dict]:
+            page.evaluate(SAMPLE_SUMMIT, rest)
+            page.keyboard.press(key)
+            frames = page.evaluate("window.__summit")
+            self.assertEqual(frames[-1]["cam"], rest, "camera never came to rest")
+            # From the last frame before the key took effect.
+            start = next(i for i, f in enumerate(frames) if f["cam"] != frames[0]["cam"])
+            return frames[start - 1:]
+
+        runs = {"in from Home": ride("2", 1)}
+        at_rest = runs["in from Home"][-1]
+        runs["out to Projects"] = ride("3", 2)
+        runs["back in from Projects"] = ride("2", 1)
+        runs["out to Home"] = ride("1", 0)
+        for name, frames in runs.items():
+            shown = [f for f in frames if f["opacity"] > 0]
+            self.assertGreater(len(shown), 5, name)
+            self.assertEqual(len({f["flip"] for f in shown}), 1, f"{name}: the label flipped sides while showing")
+            # It rides the range: wherever the camera is, the label is its resting box moved by the camera, to a fraction of a pixel.
+            off = [f["x"] - (at_rest["x"] - (f["cam"] - 1) * 1440) for f in shown]
+            self.assertLess(max(map(abs, off)), 0.5, f"{name}: label left the range by {max(off, key=abs):.2f}px")
+            xs = [f["x"] for f in shown]
+            self.assertIn(xs, (sorted(xs), sorted(xs, reverse=True)), f"{name}: label reversed")
+            dx = [b - a for a, b in zip(xs, xs[1:])]
+            for i in range(1, len(dx)):
+                self.assertLessEqual(abs(dx[i]), abs(dx[i - 1]) * 1.5 + 1, f"{name}: label jumped {dx[i]:.2f}px after {dx[i - 1]:.2f}px")
+            dy = [abs(b["y"] - a["y"]) for a, b in zip(shown, shown[1:])]
+            self.assertLess(max(dy, default=0), 1, f"{name}: label bobbed {max(dy):.2f}px in a frame")
+        # Arriving eases into place instead of snapping the last few pixels.
+        arrive = [f["x"] for f in runs["back in from Projects"] if f["opacity"] > 0]
+        self.assertLess(abs(arrive[-1] - arrive[-2]), 0.5, "label snapped into place")
+
+        # Reduced motion: the label only ever shows at rest.
+        page = self.new_page(viewport={"width": 1440, "height": 900}, color_scheme="dark", reduced_motion="reduce")
+        self.goto_home(page)
+        page.evaluate(SAMPLE_SUMMIT, 1)
+        page.keyboard.press("2")
+        shown = [f for f in page.evaluate("window.__summit") if f["opacity"] > 0]
+        self.assertTrue(shown, "label never showed")
+        self.assertEqual({(f["x"], f["y"], f["opacity"]) for f in shown}, {(at_rest["x"], shown[0]["y"], 1)}, "label moved under reduced motion")
 
     def test_reduced_motion_jumps_the_marker_and_readout(self) -> None:
         page = self.new_page(viewport={"width": 1440, "height": 900}, color_scheme="dark", reduced_motion="reduce")

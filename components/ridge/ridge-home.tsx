@@ -167,7 +167,6 @@ export function RidgeHome({ data }: { data: GithubData }) {
     const stops = stopRefs.current;
     // Summit label size and leader length, measured on resize so place() never forces layout.
     let label = { w: 0, h: 0, leader: 0 };
-    const labelFlips = (x: number) => x + label.w > window.innerWidth - 16;
 
     // The label and its leader stand above the biggest week's peak. Where they would cross the Activity copy
     // (phones, or a peak under the text), lower the range until the peak clears every block above it.
@@ -179,7 +178,10 @@ export function RidgeHome({ data }: { data: GithubData }) {
       renderer.fitSummitBelow(0);
       const s = renderer.summit(1);
       const x = s.x * window.innerWidth;
-      const left = labelFlips(x) ? x - label.w : x;
+      // Which side the label stands on is fixed by where it rests, so it never flips (and jumps its width) mid-pan.
+      const flip = x + label.w > window.innerWidth - 16;
+      el.dataset.flip = String(flip);
+      const left = flip ? x - label.w : x;
       const right = left + label.w;
       const gap = 8;
       let peak = s.y * window.innerHeight;
@@ -263,11 +265,9 @@ export function RidgeHome({ data }: { data: GithubData }) {
       if (summit && renderer) {
         const s = renderer.summit(cam);
         summit.style.opacity = String(clamp01(1 - Math.abs(cam - 1) * 2.5));
-        const x = s.x * window.innerWidth;
-        summit.style.left = `${x}px`;
-        // The leader ends a few pixels into the crest.
-        summit.style.top = `${s.y * window.innerHeight - label.h - label.leader + 4}px`;
-        summit.dataset.flip = String(labelFlips(x));
+        // The exact crest, placed with a transform: it rides the camera with the range instead of stepping a pixel column
+        // at a time (and bobbing along the slope between steps). The leader ends a few pixels into the crest.
+        summit.style.transform = `translate(${s.x * window.innerWidth}px, ${s.y * window.innerHeight - label.h - label.leader + 4}px)`;
       }
     };
     const draw = () => {
@@ -279,7 +279,8 @@ export function RidgeHome({ data }: { data: GithubData }) {
     const frame = (now: number) => {
       a.raf = 0;
       if (document.hidden) return;
-      const moving = Math.abs(a.target - a.cam) > 0.002;
+      // Ease until the last step is under a quarter pixel (the summit moves a viewport width per stop), so arriving never snaps.
+      const moving = Math.abs(a.target - a.cam) * window.innerWidth > 0.25;
       const gliding = hoverMoving();
       const drifting = !a.paused && !a.reduce;
       if (!moving && !gliding && drifting && now - a.last < 50) {

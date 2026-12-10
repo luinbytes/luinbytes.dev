@@ -31,7 +31,7 @@ export interface RidgeRenderer {
   resize(cssWidth: number, cssHeight: number): void;
   draw(frame: RidgeFrame): void;
   ridgeU(fx: number, cam: number): number;
-  /** The biggest week's peak, as last drawn (x snapped to its pixel column). */
+  /** The biggest week's peak, as last drawn, at its exact (unsnapped) x so DOM placed from it glides with the camera. */
   summit(cam: number): { x: number; y: number; week: number };
   /** Any week's peak, as last drawn. */
   crest(week: number, cam: number): { x: number; y: number };
@@ -90,6 +90,7 @@ export function createRidgeRenderer(canvas: HTMLCanvasElement, { weeks }: { week
     return { x, y: frontTop(shape, x, cam, rough(2, x, cam, lastT), rise) };
   }
   const crest = (week: number, cam: number) => crestAt(shape.count > 1 ? week / (shape.count - 1) : 0, cam);
+  const peakU = shape.count > 1 ? shape.peak / (shape.count - 1) : 0;
 
   // The hover marker: a 5 x 5 pixel diamond centred on the first front-range row of its column,
   // a `sun` core ringed in the front range's own colour. Exact palette colours, never dithered, so it reads as one object.
@@ -200,13 +201,12 @@ export function createRidgeRenderer(canvas: HTMLCanvasElement, { weeks }: { week
     resize,
     draw,
     ridgeU,
-    summit: (cam: number) => ({ ...crest(shape.peak, cam), week: shape.peak }),
+    summit: (cam: number) => ({ ...crestAt(peakU, cam, true), week: shape.peak }),
     crest,
     crestAt,
     fitSummitBelow: (minY: number) => {
-      const x = crest(shape.peak, 1).x;
-      const u = ridgeU(x, 1);
-      rise = riseForSummitBelow(shape, minY, u, rough(2, x, 1, lastT), ridgeBlend(u));
+      const x = yearX(peakU, 1);
+      rise = riseForSummitBelow(shape, minY, peakU, rough(2, x, 1, lastT), ridgeBlend(peakU));
     },
   };
 }
