@@ -158,7 +158,22 @@ export function RidgeHome({ data }: { data: GithubData }) {
     const stops = stopRefs.current;
     // Summit label size and leader length, measured on resize so place() never forces layout.
     let label = { w: 0, h: 0, leader: 0 };
-    const labelFlips = (x: number) => x + label.w > window.innerWidth - 16;
+    // The viewport, cached from the full-screen canvas's own box: reading innerWidth per frame would force layout,
+    // and before mount the stacked static page can widen a phone's layout viewport.
+    let vw = window.innerWidth;
+    let vh = window.innerHeight;
+    // The canvas is on screen (not hidden by the static layout or moved away): only then does the sky drift.
+    let onScreen = false;
+    const labelFlips = (x: number) => x + label.w > vw - 16;
+    // Per-frame style writes go out only when the value changed.
+    const written = new WeakMap<HTMLElement, Record<string, string>>();
+    const write = (el: HTMLElement, prop: string, value: string) => {
+      let last = written.get(el);
+      if (!last) written.set(el, (last = {}));
+      if (last[prop] === value) return;
+      last[prop] = value;
+      el.style.setProperty(prop, value);
+    };
 
     // The label and its leader stand above the biggest week's peak. Where they would cross the Activity copy
     // (phones, or a peak under the text), lower the range until the peak clears every block above it.
@@ -169,11 +184,11 @@ export function RidgeHome({ data }: { data: GithubData }) {
       label = { w: el.offsetWidth, h: el.offsetHeight, leader: parseFloat(getComputedStyle(el, "::after").height) || 0 };
       renderer.fitSummitBelow(0);
       const s = renderer.summit(1);
-      const x = s.x * window.innerWidth;
+      const x = s.x * vw;
       const left = labelFlips(x) ? x - label.w : x;
       const right = left + label.w;
       const gap = 8;
-      let peak = s.y * window.innerHeight;
+      let peak = s.y * vh;
       for (const block of ridge.children) {
         if (!(block instanceof HTMLElement) || "graph" in block.dataset) continue;
         const top = block.offsetTop;
@@ -181,7 +196,7 @@ export function RidgeHome({ data }: { data: GithubData }) {
         if (beside || top >= peak + gap) continue;
         peak = Math.max(peak, top + block.offsetHeight + gap + label.h + label.leader);
       }
-      renderer.fitSummitBelow(peak / window.innerHeight);
+      renderer.fitSummitBelow(peak / vh);
     };
 
     const place = () => {
@@ -189,8 +204,10 @@ export function RidgeHome({ data }: { data: GithubData }) {
       stops.forEach((el, i) => {
         if (!el) return;
         const o = Math.max(0, 1 - Math.abs(cam - i) * 1.8);
-        el.style.opacity = String(o);
-        el.style.transform = `translateX(${(i - cam) * 38}vw)`;
+        write(el, "transform", `translateX(${(i - cam) * 38}vw)`);
+        write(el, "opacity", String(o));
+        // Only stops in view keep a compositor layer. Visible ones keep it so their glass (a backdrop root) looks the same.
+        write(el, "will-change", o > 0 ? "transform, opacity" : "auto");
         // Only the destination is interactive: stops the camera passes on a jump stay inert.
         const live = i === a.target && o > 0.6;
         if (el.inert === live) {
@@ -205,27 +222,32 @@ export function RidgeHome({ data }: { data: GithubData }) {
         a.focusNext = null;
       }
       if (Math.abs(cam - 1) > 0.15) hideTip();
-      home.style.setProperty("--wd", `${100 + Math.min(1, cam) * 25}%`);
-      if (markRef.current) markRef.current.style.opacity = String(Math.min(1, cam * 2));
+      // Only the hero reads --wd; setting it on the hero alone keeps the rest of the page out of the style recalc.
+      const hero = headingRefs.current[0];
+      if (hero) write(hero, "--wd", `${100 + Math.min(1, cam) * 25}%`);
+      if (markRef.current) write(markRef.current, "opacity", String(Math.min(1, cam * 2)));
       const summit = summitRef.current;
       if (summit && renderer) {
         const s = renderer.summit(cam);
-        summit.style.opacity = String(clamp01(1 - Math.abs(cam - 1) * 2.5));
-        const x = s.x * window.innerWidth;
-        summit.style.left = `${x}px`;
-        // The leader ends a few pixels into the crest.
-        summit.style.top = `${s.y * window.innerHeight - label.h - label.leader + 4}px`;
-        summit.dataset.flip = String(labelFlips(x));
+        write(summit, "opacity", String(clamp01(1 - Math.abs(cam - 1) * 2.5)));
+        const x = s.x * vw;
+        const flip = labelFlips(x);
+        // The leader ends a few pixels into the crest. A transform moves the label without a layout.
+        write(summit, "transform", `translate3d(${x}px, ${s.y * vh - label.h - label.leader + 4}px, 0)${flip ? " translateX(-100%)" : ""}`);
+        if (summit.dataset.flip !== String(flip)) summit.dataset.flip = String(flip);
       }
     };
-    const draw = () => renderer?.draw({ cam: a.cam, t: a.t, scheme: a.light ? "light" : "dark" });
+    const paint = () => renderer?.draw({ cam: a.cam, t: a.t, scheme: a.light ? "light" : "dark" });
+    const draw = () => {
+      if (onScreen) paint();
+    };
 
     // Full rate while the camera moves, ~20 fps for the idle drift, stopped when paused, reduced or hidden.
     const frame = (now: number) => {
       a.raf = 0;
       if (document.hidden) return;
       const moving = Math.abs(a.target - a.cam) > 0.002;
-      const drifting = !a.paused && !a.reduce;
+      const drifting = !a.paused && !a.reduce && onScreen;
       if (!moving && drifting && now - a.last < 50) {
         a.raf = requestAnimationFrame(frame);
         return;
@@ -248,12 +270,28 @@ export function RidgeHome({ data }: { data: GithubData }) {
 
     let live = true;
     const resize = () => {
-      if (!live) return;
-      renderer?.resize(window.innerWidth, window.innerHeight);
+      if (!live || !vw || !vh) return;
+      renderer?.resize(vw, vh);
       fitSummit();
-      draw();
+      // Resizing clears the canvas; the visibility observer reports a task later, so repaint now.
+      paint();
       place();
     };
+    // The canvas fills the viewport once the page is live, so its box is the viewport size (it is 0 while hidden).
+    const sized = new ResizeObserver(([entry]) => {
+      const { width, height } = entry.contentRect;
+      if (!width || !height) return;
+      vw = width;
+      vh = height;
+      resize();
+    });
+    const seen = new IntersectionObserver(([entry]) => {
+      onScreen = entry.isIntersecting;
+      if (!onScreen) return;
+      a.last = 0;
+      draw();
+      kick();
+    });
 
     const fromHash = () => {
       const { hash } = window.location;
@@ -354,17 +392,17 @@ export function RidgeHome({ data }: { data: GithubData }) {
       }
     };
 
-    resize();
+    // The canvas shows once the page is live; the observers then size it, draw it and start the drift.
+    sized.observe(canvas);
+    seen.observe(canvas);
     // Mona Sans changes the copy's line breaks, so fit the summit again once it loads.
     document.fonts?.ready.then(resize);
     fromHash();
     a.cam = a.target;
     place();
-    draw();
     kick();
     setNow(new Date());
 
-    window.addEventListener("resize", resize);
     window.addEventListener("hashchange", fromHash);
     window.addEventListener("popstate", fromHash);
     window.addEventListener("keydown", onKey);
@@ -379,7 +417,8 @@ export function RidgeHome({ data }: { data: GithubData }) {
       cancelAnimationFrame(a.raf);
       a.raf = 0;
       kickRef.current = () => {};
-      window.removeEventListener("resize", resize);
+      sized.disconnect();
+      seen.disconnect();
       window.removeEventListener("hashchange", fromHash);
       window.removeEventListener("popstate", fromHash);
       window.removeEventListener("keydown", onKey);
