@@ -549,7 +549,7 @@ export function RidgeHome({ data }: { data: GithubData }) {
             aria-valuemin={1}
             aria-valuemax={weeks.length}
             aria-valuenow={week + 1}
-            aria-valuetext={`Week of ${weekLabel(data.calendar.start, week)}: ${contributions(weeks[week] ?? 0)}`}
+            aria-valuetext={`Week of ${weekLabel(data.calendar.start, week)}: ${contributions(weeks[week] ?? 0)}${week === peakWeek ? ", busiest week" : ""}`}
             data-graph=""
             data-needs-js=""
             onKeyDown={onWeekKey}

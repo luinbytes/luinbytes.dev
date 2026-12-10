@@ -412,6 +412,20 @@ class RidgeFixesTests(unittest.TestCase):
         page.wait_for_function("() => document.querySelector('[data-tip]').style.opacity === '1'")
         self.wait_for_marker_column(page, math.floor(week_x(last, 1440) / 4))
 
+    def test_switching_on_reduced_motion_stops_the_drift(self) -> None:
+        page = self.new_page(viewport={"width": 1440, "height": 900}, color_scheme="dark")
+        page.add_init_script(COUNT_DRAWS)
+        self.goto_home(page)
+        # Drift draws every frame until the OS preference changes, then the loop stops.
+        page.wait_for_function("() => window.__draws > 3")
+        page.emulate_media(reduced_motion="reduce")
+        page.evaluate(NEXT_FRAME)
+        page.evaluate(NEXT_FRAME)
+        settled = page.evaluate("window.__draws")
+        for _ in range(5):
+            page.evaluate(NEXT_FRAME)
+        self.assertEqual(page.evaluate("window.__draws"), settled)
+
     def test_pointer_moves_within_the_shown_week_do_not_redraw(self) -> None:
         page = self.new_page(viewport={"width": 1440, "height": 900}, color_scheme="dark", reduced_motion="reduce")
         page.add_init_script(COUNT_DRAWS)
@@ -517,7 +531,8 @@ class RidgeFixesTests(unittest.TestCase):
         slider.focus()
         expect(slider).to_have_attribute("aria-valuenow", str(peak + 1))
         expect(slider).to_have_attribute("aria-valuemax", str(len(WEEKS)))
-        expect(slider).to_have_attribute("aria-valuetext", f"Week of {label}: {contributions(WEEKS[peak])}")
+        # The graph singles out the peak visually; the slider says so too.
+        expect(slider).to_have_attribute("aria-valuetext", f"Week of {label}: {contributions(WEEKS[peak])}, busiest week")
         tip = page.locator("[data-tip]")
         expect(tip).to_have_css("opacity", "1")
         expect(tip).to_contain_text(f"Week of {label}")
@@ -535,7 +550,7 @@ class RidgeFixesTests(unittest.TestCase):
         expect(slider).to_have_attribute("aria-valuenow", str(len(WEEKS)))
         page.keyboard.press("Home")
         expect(slider).to_have_attribute("aria-valuenow", "1")
-        expect(slider).to_have_attribute("aria-valuetext", re.compile(f": {re.escape(contributions(WEEKS[0]))}$"))
+        expect(slider).to_have_attribute("aria-valuetext", re.compile(f": {re.escape(contributions(WEEKS[0]))}(, busiest week)?$"))
         # The arrows stepped weeks, not stops.
         self.assertEqual(page.evaluate("location.hash"), hash_before)
         expect(page.locator('main section[data-stop="1"]:not([inert])')).to_have_count(1)
