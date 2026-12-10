@@ -590,7 +590,7 @@ export function RidgeHome({ data }: { data: GithubData }) {
           <h2 ref={headingRef(1)} className={styles.lede} tabIndex={-1}>
             {legacyAnchor(1)}{headline.lead}<em>{headline.total}</em>{headline.rest}
           </h2>
-          <p id="activity-period" className={`${styles.px} ${styles.period}`}>Last 12 months</p>
+          <p id="activity-period" aria-hidden="true" className={`${styles.px} ${styles.period}`}>Last 12 months</p>
           <dl className={styles.stats} aria-labelledby="activity-period">
             <div><dt>Pull requests</dt><dd>{number.format(data.totals.pullRequests)}</dd></div>
             <div><dt>Commits</dt><dd>{number.format(data.totals.commits)}</dd></div>

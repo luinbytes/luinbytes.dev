@@ -569,6 +569,8 @@ class RidgeFixesTests(unittest.TestCase):
                 stats = page.locator("dl[aria-labelledby='activity-period']")
                 expect(stats).to_have_accessible_name("Last 12 months")
                 expect(page.locator("#activity-period")).to_be_visible()
+                # The label names the list; it is not read a second time as its own paragraph.
+                expect(page.get_by_role("paragraph").filter(has_text="Last 12 months")).to_have_count(0)
 
     def test_tapping_the_range_names_its_week(self) -> None:
         page = self.new_page(viewport={"width": 390, "height": 844}, is_mobile=True, has_touch=True, reduced_motion="reduce")
