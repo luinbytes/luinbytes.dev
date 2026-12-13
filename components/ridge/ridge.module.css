@@ -10,8 +10,10 @@
 }
 
 .gut {
-  padding-left: max(5vw, 16px, env(safe-area-inset-left, 0px));
-  padding-right: max(5vw, 16px, env(safe-area-inset-right, 0px));
+  --gl: max(5vw, 16px, env(safe-area-inset-left, 0px));
+  --gr: max(5vw, 16px, env(safe-area-inset-right, 0px));
+  padding-left: var(--gl);
+  padding-right: var(--gr);
 }
 
 .skip {
@@ -100,8 +102,10 @@
   display: flex;
   flex-direction: column;
   justify-content: flex-start;
-  padding-top: calc(env(safe-area-inset-top, 0px) + 92px);
-  padding-bottom: 110px;
+  --pt: calc(env(safe-area-inset-top, 0px) + 92px);
+  --pb: 110px;
+  padding-top: var(--pt);
+  padding-bottom: var(--pb);
   /* Short screens (landscape phones): the stop scrolls, and focus scrolling keeps clear of the header and the waypoints. */
   overflow: hidden auto;
   overscroll-behavior: contain;
@@ -119,7 +123,8 @@
 
 .big { align-self: flex-start; margin: 0; font-weight: 800; line-height: .88; letter-spacing: -.04em; text-wrap: balance; }
 .hero {
-  font-size: clamp(120px, 22vw, 260px);
+  /* The height cap binds only below about 600px, where the full size would push the search bar into the waypoints. */
+  font-size: min(clamp(120px, 22vw, 260px), 113dvh - 410px);
   font-stretch: var(--wd, 100%);
   transition: font-stretch .9s cubic-bezier(.2, .7, .2, 1);
 }
@@ -129,20 +134,25 @@
 
 .intro { max-width: 34ch; margin: 18px 0 0; color: var(--dim); font-size: 16px; }
 
+/* The bar sits in the flow below the intro, so it can never cover it. With room to spare its top margin takes the slack
+   and the spacer after it (::after, which only shrinks) puts its centre at 56% of the screen, centred across the full width. */
 .bar {
-  position: absolute;
-  top: 56%;
-  left: 50%;
+  --w: min(640px, 100% + var(--gl) + var(--gr) - 32px);
   display: flex;
+  flex: none;
+  align-self: flex-start;
   align-items: center;
   gap: 12px;
-  width: min(640px, calc(100% - 32px));
+  width: var(--w);
   height: 52px;
+  margin: auto 0 0 calc(50% + (var(--gr) - var(--gl) - var(--w)) / 2);
   padding: 0 18px;
   color: var(--ink);
   text-align: left;
-  transform: translate(-50%, -50%);
 }
+.home[data-ready] .intro { margin-bottom: 18px; }
+/* Bar bottom to content bottom when the centre is at 56%: .44 of the stop's height (100% here is its content box) less half the bar. */
+.home[data-ready] .stop[data-stop="0"]::after { flex: 0 1 calc(44% + .44 * var(--pt) - .56 * var(--pb) - 26px); content: ""; }
 .query { flex: 1; overflow: hidden; color: var(--dim); text-overflow: ellipsis; white-space: nowrap; }
 
 .lede {
@@ -331,15 +341,21 @@
   .summit { --leader: 20px; }
   .hint { display: none; }
   .stop {
-    padding-top: calc(env(safe-area-inset-top, 0px) + 76px);
-    padding-bottom: calc(env(safe-area-inset-bottom, 0px) + 72px);
+    --pt: calc(env(safe-area-inset-top, 0px) + 76px);
+    --pb: calc(env(safe-area-inset-bottom, 0px) + 72px);
   }
   .list { max-height: 46vh; }
   .wp { justify-content: center; min-width: 44px; }
   .wp span { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); white-space: nowrap; }
 }
 
-/* Short screens (landscape phones): smaller type, tighter padding, and the search bar joins the flow below the intro. */
+/* Short phones: tighter stat rows lower the stats' top below the summit, so its label clears them. */
+@media (max-width: 720px) and (max-height: 640px) {
+  .stats div { padding: 3px 0; }
+  .stats :is(dt, dd) { line-height: 1.25; }
+}
+
+/* Short screens (landscape phones): smaller type, tighter padding, and the search bar follows the intro directly. */
 @media (max-height: 500px) {
   /* The scrollport fits between the bars, including their safe-area padding. */
   .home[data-ready] {
@@ -366,7 +382,8 @@
   }
   .hero { font-size: min(clamp(120px, 22vw, 260px), 30vh); }
   .title { font-size: min(clamp(64px, 11vw, 132px), 22vh); }
-  .bar { position: static; flex: none; width: min(640px, 100%); margin-top: 18px; transform: none; }
+  .bar { width: min(640px, 100%); margin: 0; }
+  .home[data-ready] .stop[data-stop="0"]::after { display: none; }
 }
 
 /* Dawn: the ranges are darker than the sky, so small text that can fall over them sits on light glass. */

@@ -1208,8 +1208,12 @@ class RidgeFixesTests(unittest.TestCase):
                 self.goto_home(page, "#activity")
                 self.assertEqual(page.evaluate(summit), "1")
                 slider = page.get_by_role("slider", name="Weekly contributions")
-                while not page.evaluate("document.activeElement.getAttribute('role') === 'slider'"):
+                # Bounded: a slider Tab never reaches fails here instead of looping forever.
+                for _ in range(20):
+                    if page.evaluate("document.activeElement.getAttribute('role') === 'slider'"):
+                        break
                     page.keyboard.press("Tab")
+                expect(slider).to_be_focused()
                 # The explorer starts on the biggest week; the readout one week on stands where the summit label does.
                 page.keyboard.press("ArrowRight")
                 expect(page.locator("[data-tip]")).to_have_css("opacity", "1")
@@ -1236,6 +1240,93 @@ class RidgeFixesTests(unittest.TestCase):
         expect(close).not_to_have_attribute("aria-keyshortcuts", re.compile("."))
         close.tap()
         expect(page.get_by_role("dialog", name="Go anywhere")).to_be_hidden()
+
+    # Measured once the fonts are in: they set the intro's wrapping and refit the summit.
+    HOME_BOXES = """async () => {
+      await document.fonts.ready;
+      const box = (el) => el.getBoundingClientRect().toJSON();
+      const stop = document.querySelector('main section[data-stop="0"]');
+      return { intro: box(stop.querySelector('p')), bar: box(stop.querySelector('button')), nav: box(document.querySelector('nav')),
+               overflow: stop.scrollHeight - stop.clientHeight };
+    }"""
+
+    def test_home_search_bar_clears_the_intro_on_short_screens(self) -> None:
+        # The bar stood at 56% of the screen whatever the copy above it took, so it covered the intro below about 600px tall.
+        for width, height in ((320, 501), (390, 560), (720, 501), (768, 600), (1024, 600), (1280, 720), (1440, 501), (1440, 600)):
+            with self.subTest(viewport=f"{width}x{height}"):
+                mobile = width <= 720
+                page = self.new_page(viewport={"width": width, "height": height}, is_mobile=mobile, has_touch=mobile, reduced_motion="reduce")
+                self.goto_home(page)
+                b = page.evaluate(self.HOME_BOXES)
+                self.assertGreaterEqual(b["bar"]["top"], b["intro"]["bottom"] + 17.5)
+                self.assertLessEqual(b["bar"]["bottom"], b["nav"]["top"])
+                self.assertEqual(b["overflow"], 0)
+                bar = page.get_by_role("button", name=re.compile("Search projects"))
+                if mobile:
+                    bar.tap()
+                else:
+                    for _ in range(5):
+                        page.keyboard.press("Tab")
+                        if page.evaluate("document.activeElement.matches('main button')"):
+                            break
+                    expect(bar).to_be_focused()
+                    focused = bar.bounding_box()
+                    self.assertLessEqual(focused["y"] + focused["height"], b["nav"]["top"])
+                    page.keyboard.press("Enter")
+                expect(page.get_by_role("dialog", name="Go anywhere")).to_be_visible()
+                page.close()
+
+    def test_home_search_bar_keeps_its_place_when_there_is_room(self) -> None:
+        for width, height in ((320, 568), (390, 844), (1024, 768), (1440, 900), (1920, 1080)):
+            with self.subTest(viewport=f"{width}x{height}"):
+                page = self.new_page(viewport={"width": width, "height": height}, reduced_motion="reduce")
+                self.goto_home(page)
+                bar = page.evaluate(self.HOME_BOXES)["bar"]
+                self.assertAlmostEqual(bar["y"] + bar["height"] / 2, height * 0.56, delta=0.5)
+                self.assertAlmostEqual(bar["x"] + bar["width"] / 2, width / 2, delta=0.5)
+                self.assertAlmostEqual(bar["width"], min(640, width - 32), delta=0.5)
+                page.close()
+
+    def test_short_phone_summit_label_clears_the_activity_copy(self) -> None:
+        # Below about 600px the stats rose over the range's crest, so the label landed on "Busiest day".
+        for width, height in ((320, 501), (360, 501), (390, 560), (414, 501), (390, 844)):
+            with self.subTest(viewport=f"{width}x{height}"):
+                page = self.new_page(viewport={"width": width, "height": height}, is_mobile=True, has_touch=True, reduced_motion="reduce")
+                self.goto_home(page, "#activity")
+                self.settle(page, 1)
+                hits = page.evaluate("""async () => {
+                  await document.fonts.ready;
+                  const label = document.querySelector('[data-home] > [aria-hidden="true"]:has(> b)');
+                  const l = label.getBoundingClientRect();
+                  const lead = parseFloat(getComputedStyle(label).getPropertyValue('--lead'));
+                  const x = label.dataset.flip === 'true' ? l.right : l.left;
+                  const stop = document.querySelector('main section[data-stop="1"]');
+                  return [...stop.querySelectorAll('h2, p, dt, dd')].filter((el) => {
+                    const r = el.getBoundingClientRect();
+                    const box = r.left < l.right && r.right > l.left && r.top < l.bottom && r.bottom > l.top;
+                    const leader = r.left <= x && r.right >= x && r.top < l.bottom + lead && r.bottom > l.bottom;
+                    return box || leader;
+                  }).map((el) => el.textContent);
+                }""")
+                self.assertEqual(page.evaluate("document.querySelector('[data-home] > [aria-hidden=\"true\"]:has(> b)').style.opacity"), "1")
+                self.assertEqual(hits, [])
+                page.close()
+
+    def test_palette_search_keeps_the_native_clear_button(self) -> None:
+        for width, height, mobile in ((1440, 900, False), (390, 844, True)):
+            with self.subTest(viewport=f"{width}x{height}"):
+                page = self.new_page(viewport={"width": width, "height": height}, is_mobile=mobile, has_touch=mobile, reduced_motion="reduce")
+                self.goto_home(page)
+                page.get_by_role("button", name=re.compile("Search projects")).click()
+                palette = page.get_by_role("dialog", name="Go anywhere")
+                search = palette.get_by_role("combobox", name="Search projects, sections and months")
+                search.fill("rust")
+                # Chromium draws its clear button at the input's inline end; clicking it empties the query and leaves search open.
+                box = search.bounding_box()
+                page.mouse.click(box["x"] + box["width"] - 9, box["y"] + box["height"] / 2)
+                expect(search).to_have_value("")
+                expect(palette).to_be_visible()
+                page.close()
 
 if __name__ == "__main__":
     unittest.main()
