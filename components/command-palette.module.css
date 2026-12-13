@@ -75,6 +75,11 @@
   font-size: 21px;
 }
 
+/* The close button is the one control at the end of the row; the browser's own clear button would sit beside it as a second x. */
+.input::-webkit-search-cancel-button {
+  appearance: none;
+}
+
 .input::placeholder {
   color: var(--dim);
 }

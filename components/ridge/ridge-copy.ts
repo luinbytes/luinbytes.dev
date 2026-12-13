@@ -52,6 +52,10 @@ export function shortDate(isoDate: string, withYear = false): string {
   return new Date(isoDate).toLocaleDateString("en-GB", { timeZone: "UTC", day: "numeric", month: "short", ...(withYear && { year: "numeric" }) });
 }
 
+/** True when two boxes share some area; boxes that only touch at an edge do not. */
+export const boxesOverlap = (a: Box, b: Box) => a.x < b.x + b.w && b.x < a.x + a.w && a.y < b.y + b.h && b.y < a.y + a.h;
+type Box = { x: number; y: number; w: number; h: number };
+
 /**
  * One stop per wheel gesture. A gesture ends after `gap` ms without wheel events,
  * so trackpad momentum after the step never adds a second one.

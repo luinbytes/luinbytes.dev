@@ -3,6 +3,8 @@
   position: fixed;
   inset: 0;
   overflow: hidden;
+  /* Clip, not a scroll container: a fragment navigation or focus would otherwise scroll the landscape grid sideways. */
+  overflow: clip;
   touch-action: manipulation;
   -webkit-tap-highlight-color: transparent;
 }
@@ -82,6 +84,9 @@
 }
 
 .mark {
+  /* A 44px tall hit area that leaves the header's layout as it was. */
+  margin: -7px -10px;
+  padding: 7px 10px;
   color: var(--ink);
   font-size: 20px;
   font-weight: 700;

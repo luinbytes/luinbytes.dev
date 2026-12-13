@@ -1184,5 +1184,58 @@ class RidgeFixesTests(unittest.TestCase):
         expect(page.get_by_role("button", name=re.compile("Search projects")).locator("kbd")).to_have_text("⌘K")
 
 
+    def test_fragment_navigation_keeps_short_screens_in_place(self) -> None:
+        # The short-screen layout puts the stops inside the home grid. After a waypoint click, a typed #hash scrolled that grid sideways to where
+        # the target stop waited (38vw on from Activity), taking the header, waypoints and copy with it.
+        for width, height in SHORT_VIEWPORTS:
+            with self.subTest(viewport=f"{width}x{height}"):
+                page = self.new_page(viewport={"width": width, "height": height}, reduced_motion="reduce")
+                self.goto_home(page)
+                page.get_by_role("navigation", name="Sections").get_by_role("link", name="Activity").click()
+                self.settle(page, 1)
+                page.evaluate("location.hash = '#projects'")
+                self.settle(page, 2)
+                self.assertEqual(page.evaluate("document.querySelector('[data-home]').scrollLeft"), 0)
+                self.assertEqual(page.locator("header").bounding_box()["x"], 0)
+                self.assertGreaterEqual(self.stop(page, 2).get_by_role("heading").bounding_box()["x"], 0)
+                page.close()
+
+    def test_summit_label_yields_to_an_overlapping_readout(self) -> None:
+        summit = "document.querySelector('[data-home] > [aria-hidden=\"true\"]:has(> b)').style.opacity"
+        for width, height in ((390, 844), (1440, 900)):
+            with self.subTest(viewport=f"{width}x{height}"):
+                page = self.new_page(viewport={"width": width, "height": height}, user_agent=MAC_USER_AGENT, reduced_motion="reduce")
+                self.goto_home(page, "#activity")
+                self.assertEqual(page.evaluate(summit), "1")
+                slider = page.get_by_role("slider", name="Weekly contributions")
+                while not page.evaluate("document.activeElement.getAttribute('role') === 'slider'"):
+                    page.keyboard.press("Tab")
+                # The explorer starts on the biggest week; the readout one week on stands where the summit label does.
+                page.keyboard.press("ArrowRight")
+                expect(page.locator("[data-tip]")).to_have_css("opacity", "1")
+                page.wait_for_function(f"() => {summit} === '0'")
+                # A week far from the peak leaves the label showing beside the readout.
+                page.keyboard.press("Home")
+                expect(slider).to_have_attribute("aria-valuenow", "1")
+                page.wait_for_function(f"() => {summit} === '1'")
+                page.close()
+
+    def test_palette_close_button_name_includes_its_visible_key(self) -> None:
+        page = self.new_page(viewport={"width": 1440, "height": 900}, user_agent=MAC_USER_AGENT, reduced_motion="reduce")
+        self.goto_home(page)
+        page.keyboard.press("Meta+k")
+        close = page.get_by_role("dialog", name="Go anywhere").get_by_role("button", name="Close search (Esc)", exact=True)
+        expect(close).to_have_text("esc")
+        expect(close).to_have_attribute("aria-keyshortcuts", "Escape")
+        page.close()
+
+        page = self.new_page(viewport={"width": 390, "height": 844}, is_mobile=True, has_touch=True, reduced_motion="reduce")
+        self.goto_home(page)
+        page.get_by_role("button", name=re.compile("Search projects")).tap()
+        close = page.get_by_role("dialog", name="Go anywhere").get_by_role("button", name="Close search", exact=True)
+        expect(close).not_to_have_attribute("aria-keyshortcuts", re.compile("."))
+        close.tap()
+        expect(page.get_by_role("dialog", name="Go anywhere")).to_be_hidden()
+
 if __name__ == "__main__":
     unittest.main()
