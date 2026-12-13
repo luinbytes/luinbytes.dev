@@ -1185,11 +1185,14 @@ class RidgeFixesTests(unittest.TestCase):
 
 
     def test_fragment_navigation_keeps_short_screens_in_place(self) -> None:
-        # The short-screen layout puts the stops inside the home grid; a typed #hash used to scroll that grid sideways.
+        # The short-screen layout puts the stops inside the home grid. After a waypoint click, a typed #hash scrolled that grid sideways to where
+        # the target stop waited (38vw on from Activity), taking the header, waypoints and copy with it.
         for width, height in SHORT_VIEWPORTS:
             with self.subTest(viewport=f"{width}x{height}"):
-                page = self.new_page(viewport={"width": width, "height": height}, is_mobile=True, has_touch=True, reduced_motion="reduce")
+                page = self.new_page(viewport={"width": width, "height": height}, reduced_motion="reduce")
                 self.goto_home(page)
+                page.get_by_role("navigation", name="Sections").get_by_role("link", name="Activity").click()
+                self.settle(page, 1)
                 page.evaluate("location.hash = '#projects'")
                 self.settle(page, 2)
                 self.assertEqual(page.evaluate("document.querySelector('[data-home]').scrollLeft"), 0)
