@@ -4,22 +4,24 @@ Thanks for your interest! This is a personal portfolio, but suggestions and fixe
 
 ## Development Setup
 
+Use Node 22.
+
 ```bash
 # Install dependencies
-npm install
+npm ci
 
 # Start dev server
 npm run dev
 ```
 
-Open [http://localhost:3000](http://localhost:3000)
+Open [http://127.0.0.1:5173](http://127.0.0.1:5173)
 
 ## Making Changes
 
-1. Create a feature branch
+1. Create a branch from `nightly`
 2. Make your changes
-3. Run `npm run lint` and `npm run build`
-4. Submit a pull request
+3. Run the required checks listed in [README.md](README.md#development)
+4. Open a pull request against `nightly`
 
 ## Code Style
 

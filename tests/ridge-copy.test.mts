@@ -2,7 +2,7 @@ import assert from "node:assert/strict";
 import test from "node:test";
 
 import type { GithubData } from "@/lib/github-data";
-import { createWheelGesture, ridgeHeadline, shortDate, stopFromHash, stopHash, weekLabel, wheelPixels } from "../components/ridge/ridge-copy.ts";
+import { boxesOverlap, createWheelGesture, ridgeHeadline, shortDate, stopFromHash, stopHash, weekLabel, wheelPixels } from "../components/ridge/ridge-copy.ts";
 
 const data = (start: string, days: number[]) => ({ calendar: { start, days } }) as GithubData;
 
@@ -61,4 +61,13 @@ test("wheel deltas in lines and pages count as pixels", () => {
   assert.equal(createWheelGesture()(3, 0), 0);
   assert.equal(createWheelGesture()(wheelPixels(3, 1, 800), 0), 1);
   assert.equal(createWheelGesture()(wheelPixels(-1, 2, 800), 0), -1);
+});
+
+test("boxesOverlap needs shared area, not a shared edge", () => {
+  const label = { x: 100, y: 50, w: 80, h: 40 };
+  assert.equal(boxesOverlap(label, { x: 150, y: 70, w: 176, h: 56 }), true);
+  assert.equal(boxesOverlap({ x: 0, y: 0, w: 400, h: 400 }, label), true); // one inside the other
+  assert.equal(boxesOverlap(label, { x: 180, y: 50, w: 10, h: 10 }), false); // touches the right edge
+  assert.equal(boxesOverlap(label, { x: 100, y: 90, w: 80, h: 10 }), false); // touches the bottom edge
+  assert.equal(boxesOverlap(label, { x: 0, y: 0, w: 99, h: 49 }), false);
 });

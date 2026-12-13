@@ -694,6 +694,20 @@ class RidgeFixesTests(unittest.TestCase):
                         with self.subTest(viewport=f"{width}x{height}", scheme=scheme, stop=index, end=end):
                             self.assertEqual(page.evaluate(CHECK_CHROME_OVERLAP, end), [])
 
+    # Just above 500px tall the header and waypoints stay fixed over the sky; every stop's copy must stay between them.
+    def test_short_fixed_chrome_clears_every_stop_at_rest_and_scroll_end(self) -> None:
+        viewports = ((1440, 501), (1440, 600), (1024, 501), (1024, 600), (768, 501), (720, 501), (320, 501))
+        for (width, height), scheme in itertools.product(viewports, ("dark", "light")):
+            page = self.new_page(viewport={"width": width, "height": height}, color_scheme=scheme, reduced_motion="reduce")
+            self.goto_home(page)
+            expect(page.locator("[data-repos]")).to_have_attribute("data-repos", "live")
+            page.evaluate("() => document.fonts.ready")
+            for index in range(4):
+                self.walk(page, index)
+                for end in (False, True):
+                    with self.subTest(viewport=f"{width}x{height}", scheme=scheme, stop=index, end=end):
+                        self.assertEqual(page.evaluate(CHECK_CHROME_OVERLAP, end), [])
+
     def test_wheel_scrolls_a_tall_stop_instead_of_walking(self) -> None:
         page = self.new_page(viewport={"width": 844, "height": 390}, reduced_motion="reduce")
         self.goto_home(page)
@@ -1078,7 +1092,8 @@ class RidgeFixesTests(unittest.TestCase):
         self.assertEqual(len(pending), 1)
         self.assertEqual(self.repo_names(page), [repo["name"] for repo in SNAPSHOT["repos"]])
         self.assertEqual(errors, [])
-        page.unroute_all(behavior="ignoreErrors")  # Release the request the client already gave up on.
+        # Finish the request the client already gave up on: an unanswered route leaves Playwright's handler task pending past teardown.
+        pending[0].abort()
 
     def test_cached_live_repos_skip_the_request_on_reload(self) -> None:
         page = self.new_page(reduced_motion="reduce")
@@ -1183,6 +1198,166 @@ class RidgeFixesTests(unittest.TestCase):
         self.assertTrue(page.evaluate("matchMedia('(hover: none) and (pointer: coarse)').matches"))
         expect(page.get_by_role("button", name=re.compile("Search projects")).locator("kbd")).to_have_text("⌘K")
 
+
+    def test_fragment_navigation_keeps_short_screens_in_place(self) -> None:
+        # The short-screen layout puts the stops inside the home grid. After a waypoint click, a typed #hash scrolled that grid sideways to where
+        # the target stop waited (38vw on from Activity), taking the header, waypoints and copy with it.
+        for width, height in SHORT_VIEWPORTS:
+            with self.subTest(viewport=f"{width}x{height}"):
+                page = self.new_page(viewport={"width": width, "height": height}, reduced_motion="reduce")
+                self.goto_home(page)
+                page.get_by_role("navigation", name="Sections").get_by_role("link", name="Activity").click()
+                self.settle(page, 1)
+                page.evaluate("location.hash = '#projects'")
+                self.settle(page, 2)
+                self.assertEqual(page.evaluate("document.querySelector('[data-home]').scrollLeft"), 0)
+                self.assertEqual(page.locator("header").bounding_box()["x"], 0)
+                self.assertGreaterEqual(self.stop(page, 2).get_by_role("heading").bounding_box()["x"], 0)
+                page.close()
+
+    def test_summit_label_yields_to_an_overlapping_readout(self) -> None:
+        summit = "document.querySelector('[data-home] > [aria-hidden=\"true\"]:has(> b)').style.opacity"
+        # Whether the readout's box covers the summit label's (the label's leader is a pseudo-element outside its box).
+        overlap = """() => {
+          const a = document.querySelector('[data-tip]').getBoundingClientRect();
+          const b = document.querySelector('[data-home] > [aria-hidden="true"]:has(> b)').getBoundingClientRect();
+          return a.left < b.right && b.left < a.right && a.top < b.bottom && b.top < a.bottom;
+        }"""
+        # The explorer starts on the busiest week, where the label stands; the end of the year farther from it is the week
+        # least likely to share its space, whether the peak comes first, last or between.
+        peak = WEEKS.index(max(WEEKS))
+        far, far_key = (0, "Home") if peak >= len(WEEKS) - 1 - peak else (len(WEEKS) - 1, "End")
+        for width, height in ((390, 844), (1440, 900)):
+            with self.subTest(viewport=f"{width}x{height}"):
+                page = self.new_page(viewport={"width": width, "height": height}, user_agent=MAC_USER_AGENT, reduced_motion="reduce")
+                self.goto_home(page, "#activity")
+                self.assertEqual(page.evaluate(summit), "1")
+                slider = page.get_by_role("slider", name="Weekly contributions")
+                # Bounded: a slider Tab never reaches fails here instead of looping forever.
+                for _ in range(20):
+                    if page.evaluate("document.activeElement.getAttribute('role') === 'slider'"):
+                        break
+                    page.keyboard.press("Tab")
+                expect(slider).to_be_focused()
+                tip = page.locator("[data-tip]")
+                # On the peak the readout stands where the summit label does, so the label fades out.
+                expect(slider).to_have_attribute("aria-valuenow", str(peak + 1))
+                expect(tip).to_contain_text(contributions(WEEKS[peak]))
+                expect(tip).to_have_css("opacity", "1")
+                page.wait_for_function(f"() => {summit} === '0'")
+                self.assertTrue(page.evaluate(overlap), "the readout on the peak should cover the summit label")
+                # At the far end the readout stands clear of the label, which shows beside it.
+                page.keyboard.press(far_key)
+                expect(slider).to_have_attribute("aria-valuenow", str(far + 1))
+                expect(tip).to_contain_text(contributions(WEEKS[far]))
+                expect(tip).to_have_css("opacity", "1")
+                page.wait_for_function(f"() => {summit} === '1'")
+                self.assertFalse(page.evaluate(overlap), "the readout at the far end should stand clear of the summit label")
+                page.close()
+
+    def test_palette_close_button_name_includes_its_visible_key(self) -> None:
+        page = self.new_page(viewport={"width": 1440, "height": 900}, user_agent=MAC_USER_AGENT, reduced_motion="reduce")
+        self.goto_home(page)
+        page.keyboard.press("Meta+k")
+        close = page.get_by_role("dialog", name="Go anywhere").get_by_role("button", name="Close search (Esc)", exact=True)
+        expect(close).to_have_text("esc")
+        expect(close).to_have_attribute("aria-keyshortcuts", "Escape")
+        page.close()
+
+        page = self.new_page(viewport={"width": 390, "height": 844}, is_mobile=True, has_touch=True, reduced_motion="reduce")
+        self.goto_home(page)
+        page.get_by_role("button", name=re.compile("Search projects")).tap()
+        close = page.get_by_role("dialog", name="Go anywhere").get_by_role("button", name="Close search", exact=True)
+        expect(close).not_to_have_attribute("aria-keyshortcuts", re.compile("."))
+        close.tap()
+        expect(page.get_by_role("dialog", name="Go anywhere")).to_be_hidden()
+
+    # Measured once the fonts are in: they set the intro's wrapping and refit the summit.
+    HOME_BOXES = """async () => {
+      await document.fonts.ready;
+      const box = (el) => el.getBoundingClientRect().toJSON();
+      const stop = document.querySelector('main section[data-stop="0"]');
+      return { intro: box(stop.querySelector('p')), bar: box(stop.querySelector('button')), nav: box(document.querySelector('nav')),
+               overflow: stop.scrollHeight - stop.clientHeight };
+    }"""
+
+    def test_home_search_bar_clears_the_intro_on_short_screens(self) -> None:
+        # The bar stood at 56% of the screen whatever the copy above it took, so it covered the intro below about 600px tall.
+        for width, height in ((320, 501), (390, 560), (720, 501), (768, 600), (1024, 600), (1280, 720), (1440, 501), (1440, 600)):
+            with self.subTest(viewport=f"{width}x{height}"):
+                mobile = width <= 720
+                page = self.new_page(viewport={"width": width, "height": height}, is_mobile=mobile, has_touch=mobile, reduced_motion="reduce")
+                self.goto_home(page)
+                b = page.evaluate(self.HOME_BOXES)
+                self.assertGreaterEqual(b["bar"]["top"], b["intro"]["bottom"] + 17.5)
+                self.assertLessEqual(b["bar"]["bottom"], b["nav"]["top"])
+                self.assertEqual(b["overflow"], 0)
+                bar = page.get_by_role("button", name=re.compile("Search projects"))
+                if mobile:
+                    bar.tap()
+                else:
+                    for _ in range(5):
+                        page.keyboard.press("Tab")
+                        if page.evaluate("document.activeElement.matches('main button')"):
+                            break
+                    expect(bar).to_be_focused()
+                    focused = bar.bounding_box()
+                    self.assertLessEqual(focused["y"] + focused["height"], b["nav"]["top"])
+                    page.keyboard.press("Enter")
+                expect(page.get_by_role("dialog", name="Go anywhere")).to_be_visible()
+                page.close()
+
+    def test_home_search_bar_keeps_its_place_when_there_is_room(self) -> None:
+        for width, height in ((320, 568), (390, 844), (1024, 768), (1440, 900), (1920, 1080)):
+            with self.subTest(viewport=f"{width}x{height}"):
+                page = self.new_page(viewport={"width": width, "height": height}, reduced_motion="reduce")
+                self.goto_home(page)
+                bar = page.evaluate(self.HOME_BOXES)["bar"]
+                self.assertAlmostEqual(bar["y"] + bar["height"] / 2, height * 0.56, delta=0.5)
+                self.assertAlmostEqual(bar["x"] + bar["width"] / 2, width / 2, delta=0.5)
+                self.assertAlmostEqual(bar["width"], min(640, width - 32), delta=0.5)
+                page.close()
+
+    def test_short_phone_summit_label_clears_the_activity_copy(self) -> None:
+        # Below about 600px the stats rose over the range's crest, so the label landed on "Busiest day".
+        for width, height in ((320, 501), (360, 501), (390, 560), (414, 501), (390, 844)):
+            with self.subTest(viewport=f"{width}x{height}"):
+                page = self.new_page(viewport={"width": width, "height": height}, is_mobile=True, has_touch=True, reduced_motion="reduce")
+                self.goto_home(page, "#activity")
+                self.settle(page, 1)
+                hits = page.evaluate("""async () => {
+                  await document.fonts.ready;
+                  const label = document.querySelector('[data-home] > [aria-hidden="true"]:has(> b)');
+                  const l = label.getBoundingClientRect();
+                  const lead = parseFloat(getComputedStyle(label).getPropertyValue('--lead'));
+                  const x = label.dataset.flip === 'true' ? l.right : l.left;
+                  const stop = document.querySelector('main section[data-stop="1"]');
+                  return [...stop.querySelectorAll('h2, p, dt, dd')].filter((el) => {
+                    const r = el.getBoundingClientRect();
+                    const box = r.left < l.right && r.right > l.left && r.top < l.bottom && r.bottom > l.top;
+                    const leader = r.left <= x && r.right >= x && r.top < l.bottom + lead && r.bottom > l.bottom;
+                    return box || leader;
+                  }).map((el) => el.textContent);
+                }""")
+                self.assertEqual(page.evaluate("document.querySelector('[data-home] > [aria-hidden=\"true\"]:has(> b)').style.opacity"), "1")
+                self.assertEqual(hits, [])
+                page.close()
+
+    def test_palette_search_keeps_the_native_clear_button(self) -> None:
+        for width, height, mobile in ((1440, 900, False), (390, 844, True)):
+            with self.subTest(viewport=f"{width}x{height}"):
+                page = self.new_page(viewport={"width": width, "height": height}, is_mobile=mobile, has_touch=mobile, reduced_motion="reduce")
+                self.goto_home(page)
+                page.get_by_role("button", name=re.compile("Search projects")).click()
+                palette = page.get_by_role("dialog", name="Go anywhere")
+                search = palette.get_by_role("combobox", name="Search projects, sections and months")
+                search.fill("rust")
+                # Chromium draws its clear button at the input's inline end; clicking it empties the query and leaves search open.
+                box = search.bounding_box()
+                page.mouse.click(box["x"] + box["width"] - 9, box["y"] + box["height"] / 2)
+                expect(search).to_have_value("")
+                expect(palette).to_be_visible()
+                page.close()
 
 if __name__ == "__main__":
     unittest.main()

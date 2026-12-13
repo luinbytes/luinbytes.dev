@@ -19,7 +19,7 @@ import {
   yearX,
   type Rgb,
 } from "../lib/ridge/math.ts";
-import { createRidgeRenderer } from "../lib/ridge/index.ts";
+import { createRidgeRenderer, type RidgeFrame } from "../lib/ridge/index.ts";
 import { pack } from "../lib/ridge/renderer.ts";
 
 // 53 weeks with a single biggest week at index 40.
@@ -294,6 +294,52 @@ test("a settled camera's cached sky draws the same pixels as a fresh render", ()
     f.resize(390, 844);
     f.draw({ cam: 0, t: 2.4, scheme });
     assert.deepEqual(cached.state.last!.data, fresh.state.last!.data, scheme);
+  }
+});
+
+test("a gliding camera reusing the cached sky, and the per-camera curve, draw the same pixels as fresh renders", () => {
+  // A fresh renderer per frame has no caches: the reference for every frame below.
+  const fresh = (w: number, h: number, frame: RidgeFrame, fit = 0) => {
+    const f = stubCanvas();
+    const r = createRidgeRenderer(f.canvas, { weeks: WEEKS });
+    r.resize(w, h);
+    if (fit) {
+      r.draw({ ...frame, marker: null }); // fitSummitBelow reads the last drawn drift clock
+      r.fitSummitBelow(fit);
+    }
+    r.draw(frame);
+    return f.state.last!.data;
+  };
+  for (const [w, h] of [[1024, 640], [390, 844]] as const) {
+    for (const scheme of ["dark", "light"] as const) {
+      const { canvas, state } = stubCanvas();
+      const r = createRidgeRenderer(canvas, { weeks: WEEKS });
+      r.resize(w, h);
+      // The page's ease to the Ridge stop and part way back: 7% a frame, so each tail holds the stars' step for many frames
+      // while the sun moves, in both directions.
+      const frames: RidgeFrame[] = [];
+      for (const [from, to] of [[0, 1], [1, 0.7]]) {
+        for (let cam = from, i = 0; Math.abs(to - cam) * w > 0.25; i++) {
+          cam += (to - cam) * 0.07;
+          frames.push({ cam, t: Math.floor(i / 3) * 1.2, scheme, marker: i % 4 ? null : { u: 0.6, alpha: 1 } });
+        }
+        frames.push({ cam: to, t: 99, scheme }, { cam: to, t: 100, scheme });
+      }
+      frames.push({ cam: 1, t: 100, scheme }, { cam: 1, t: 101, scheme });
+      for (const [i, frame] of frames.entries()) {
+        r.draw(frame);
+        if (i % 3 === 0 || i > frames.length - 5) assert.deepEqual(state.last!.data, fresh(w, h, frame), `${w}x${h} ${scheme} frame ${i} cam ${frame.cam}`);
+      }
+      // Lowering the summit at a settled camera redraws the front range from the new rise.
+      r.fitSummitBelow(0.6);
+      r.draw({ cam: 1, t: 101, scheme });
+      assert.deepEqual(state.last!.data, fresh(w, h, { cam: 1, t: 101, scheme }, 0.6), `${w}x${h} ${scheme} after fitSummitBelow`);
+      // A resize to a new shape at the same camera rebuilds the sky and curve for it.
+      r.resize(h, w);
+      r.draw({ cam: 1, t: 102, scheme });
+      r.draw({ cam: 1, t: 103, scheme });
+      assert.deepEqual(state.last!.data, fresh(h, w, { cam: 1, t: 103, scheme }, 0.6), `${h}x${w} ${scheme} after resize`);
+    }
   }
 });
 
