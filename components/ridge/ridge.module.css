@@ -357,6 +357,19 @@
   .stats div { padding: 4px 0; }
 }
 
+/* Short screens with fixed chrome: Contact's copy needs about 500px at full size. Height-capped type and spacing, which
+   bind only where it would not fit, keep it between the header and the waypoints at rest and scrolled. */
+@media (500px < height <= 680px) {
+  .home[data-ready] [data-stop="3"] .title { font-size: min(clamp(64px, 11vw, 132px), 30dvh - 78px); }
+  .home[data-ready] .links { gap: clamp(10px, 6dvh - 20px, 22px); margin-top: clamp(24px, 8dvh - 16px, 40px); }
+  .home[data-ready] .links a { font-size: min(clamp(26px, 5vw, 52px), 12dvh - 30px); }
+}
+
+/* Short portrait phones: below about 555px the repo list caps to the room left under the title, so it ends above the waypoints. */
+@media (max-width: 720px) and (500px < height <= 640px) {
+  .home[data-ready] .list { max-height: min(46vh, 100dvh - 300px); }
+}
+
 /* Short phones: tighter stat rows lower the stats' top below the summit, so its label clears them. */
 @media (max-width: 720px) and (max-height: 640px) {
   .stats div { padding: 3px 0; }
