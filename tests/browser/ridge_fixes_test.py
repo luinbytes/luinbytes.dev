@@ -1092,7 +1092,8 @@ class RidgeFixesTests(unittest.TestCase):
         self.assertEqual(len(pending), 1)
         self.assertEqual(self.repo_names(page), [repo["name"] for repo in SNAPSHOT["repos"]])
         self.assertEqual(errors, [])
-        page.unroute_all(behavior="ignoreErrors")  # Release the request the client already gave up on.
+        # Finish the request the client already gave up on: an unanswered route leaves Playwright's handler task pending past teardown.
+        pending[0].abort()
 
     def test_cached_live_repos_skip_the_request_on_reload(self) -> None:
         page = self.new_page(reduced_motion="reduce")
@@ -1216,6 +1217,16 @@ class RidgeFixesTests(unittest.TestCase):
 
     def test_summit_label_yields_to_an_overlapping_readout(self) -> None:
         summit = "document.querySelector('[data-home] > [aria-hidden=\"true\"]:has(> b)').style.opacity"
+        # Whether the readout's box covers the summit label's (the label's leader is a pseudo-element outside its box).
+        overlap = """() => {
+          const a = document.querySelector('[data-tip]').getBoundingClientRect();
+          const b = document.querySelector('[data-home] > [aria-hidden="true"]:has(> b)').getBoundingClientRect();
+          return a.left < b.right && b.left < a.right && a.top < b.bottom && b.top < a.bottom;
+        }"""
+        # The explorer starts on the busiest week, where the label stands; the end of the year farther from it is the week
+        # least likely to share its space, whether the peak comes first, last or between.
+        peak = WEEKS.index(max(WEEKS))
+        far, far_key = (0, "Home") if peak >= len(WEEKS) - 1 - peak else (len(WEEKS) - 1, "End")
         for width, height in ((390, 844), (1440, 900)):
             with self.subTest(viewport=f"{width}x{height}"):
                 page = self.new_page(viewport={"width": width, "height": height}, user_agent=MAC_USER_AGENT, reduced_motion="reduce")
@@ -1228,14 +1239,20 @@ class RidgeFixesTests(unittest.TestCase):
                         break
                     page.keyboard.press("Tab")
                 expect(slider).to_be_focused()
-                # The explorer starts on the biggest week; the readout one week on stands where the summit label does.
-                page.keyboard.press("ArrowRight")
-                expect(page.locator("[data-tip]")).to_have_css("opacity", "1")
+                tip = page.locator("[data-tip]")
+                # On the peak the readout stands where the summit label does, so the label fades out.
+                expect(slider).to_have_attribute("aria-valuenow", str(peak + 1))
+                expect(tip).to_contain_text(contributions(WEEKS[peak]))
+                expect(tip).to_have_css("opacity", "1")
                 page.wait_for_function(f"() => {summit} === '0'")
-                # A week far from the peak leaves the label showing beside the readout.
-                page.keyboard.press("Home")
-                expect(slider).to_have_attribute("aria-valuenow", "1")
+                self.assertTrue(page.evaluate(overlap), "the readout on the peak should cover the summit label")
+                # At the far end the readout stands clear of the label, which shows beside it.
+                page.keyboard.press(far_key)
+                expect(slider).to_have_attribute("aria-valuenow", str(far + 1))
+                expect(tip).to_contain_text(contributions(WEEKS[far]))
+                expect(tip).to_have_css("opacity", "1")
                 page.wait_for_function(f"() => {summit} === '1'")
+                self.assertFalse(page.evaluate(overlap), "the readout at the far end should stand clear of the summit label")
                 page.close()
 
     def test_palette_close_button_name_includes_its_visible_key(self) -> None:
