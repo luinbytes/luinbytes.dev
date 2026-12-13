@@ -694,15 +694,19 @@ class RidgeFixesTests(unittest.TestCase):
                         with self.subTest(viewport=f"{width}x{height}", scheme=scheme, stop=index, end=end):
                             self.assertEqual(page.evaluate(CHECK_CHROME_OVERLAP, end), [])
 
-    # Short desktops keep the header and waypoints fixed over the sky; Activity's copy must stay between them.
-    def test_short_desktop_activity_clears_the_chrome_at_rest_and_scroll_end(self) -> None:
-        for (width, height), scheme in itertools.product(((1440, 501), (1440, 600), (1024, 600), (768, 501)), ("dark", "light")):
+    # Just above 500px tall the header and waypoints stay fixed over the sky; every stop's copy must stay between them.
+    def test_short_fixed_chrome_clears_every_stop_at_rest_and_scroll_end(self) -> None:
+        viewports = ((1440, 501), (1440, 600), (1024, 501), (1024, 600), (768, 501), (720, 501), (320, 501))
+        for (width, height), scheme in itertools.product(viewports, ("dark", "light")):
             page = self.new_page(viewport={"width": width, "height": height}, color_scheme=scheme, reduced_motion="reduce")
-            self.goto_home(page, "#activity")
+            self.goto_home(page)
+            expect(page.locator("[data-repos]")).to_have_attribute("data-repos", "live")
             page.evaluate("() => document.fonts.ready")
-            for end in (False, True):
-                with self.subTest(viewport=f"{width}x{height}", scheme=scheme, end=end):
-                    self.assertEqual(page.evaluate(CHECK_CHROME_OVERLAP, end), [])
+            for index in range(4):
+                self.walk(page, index)
+                for end in (False, True):
+                    with self.subTest(viewport=f"{width}x{height}", scheme=scheme, stop=index, end=end):
+                        self.assertEqual(page.evaluate(CHECK_CHROME_OVERLAP, end), [])
 
     def test_wheel_scrolls_a_tall_stop_instead_of_walking(self) -> None:
         page = self.new_page(viewport={"width": 844, "height": 390}, reduced_motion="reduce")
