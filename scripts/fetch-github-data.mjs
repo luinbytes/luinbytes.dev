@@ -44,8 +44,10 @@ async function request(variables) {
       input: body,
       encoding: "utf8",
       stdio: ["pipe", "pipe", "pipe"],
+      timeout: 30_000, // Same bound as the token path: a stalled gh must not hang the refresh.
     }));
   } catch (error) {
+    if (error.code === "ETIMEDOUT") throw new RefreshError("GitHub GraphQL request via gh timed out.");
     if (error.code !== "ENOENT") {
       throw new RefreshError("GitHub GraphQL request via gh failed. Check gh auth status.");
     }
