@@ -1,9 +1,13 @@
 name: Check site
 
+# Required check `verify`: every PR into master or nightly, and every nightly push.
+# Master pushes are verified by the Deploy workflow (nextjs.yml), so they are not repeated here.
 on:
   workflow_call:
   pull_request:
     branches: ["master", "nightly"]
+  push:
+    branches: ["nightly"]
 
 permissions:
   contents: read
