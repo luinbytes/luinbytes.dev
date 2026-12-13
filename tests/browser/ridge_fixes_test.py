@@ -694,6 +694,16 @@ class RidgeFixesTests(unittest.TestCase):
                         with self.subTest(viewport=f"{width}x{height}", scheme=scheme, stop=index, end=end):
                             self.assertEqual(page.evaluate(CHECK_CHROME_OVERLAP, end), [])
 
+    # Short desktops keep the header and waypoints fixed over the sky; Activity's copy must stay between them.
+    def test_short_desktop_activity_clears_the_chrome_at_rest_and_scroll_end(self) -> None:
+        for (width, height), scheme in itertools.product(((1440, 501), (1440, 600), (1024, 600), (768, 501)), ("dark", "light")):
+            page = self.new_page(viewport={"width": width, "height": height}, color_scheme=scheme, reduced_motion="reduce")
+            self.goto_home(page, "#activity")
+            page.evaluate("() => document.fonts.ready")
+            for end in (False, True):
+                with self.subTest(viewport=f"{width}x{height}", scheme=scheme, end=end):
+                    self.assertEqual(page.evaluate(CHECK_CHROME_OVERLAP, end), [])
+
     def test_wheel_scrolls_a_tall_stop_instead_of_walking(self) -> None:
         page = self.new_page(viewport={"width": 844, "height": 390}, reduced_motion="reduce")
         self.goto_home(page)

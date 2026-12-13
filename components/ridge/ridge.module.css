@@ -349,6 +349,14 @@
   .wp span { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); white-space: nowrap; }
 }
 
+/* Short desktops: Activity's copy needs about 660px at full size. A wider, height-capped lede and tighter stat rows keep it
+   between the header and the waypoints, so it never runs under them at rest or scrolled. */
+@media (width > 720px) and (500px < height <= 680px) {
+  .lede { max-width: 20ch; font-size: clamp(28px, min(3.6vw, 8dvh), 46px); }
+  .period { margin-top: 16px; }
+  .stats div { padding: 4px 0; }
+}
+
 /* Short phones: tighter stat rows lower the stats' top below the summit, so its label clears them. */
 @media (max-width: 720px) and (max-height: 640px) {
   .stats div { padding: 3px 0; }
