@@ -17,7 +17,7 @@ from browser_test import (
 )
 
 ANDROID_USER_AGENT = "Mozilla/5.0 (Linux; Android 15; Pixel 8) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/149.0.0.0 Mobile Safari/537.36"
-SHORT_VIEWPORTS =((844, 390), (667, 375), (568, 320))
+SHORT_VIEWPORTS = ((844, 390), (667, 375), (568, 320))
 WEEKS = [sum(SNAPSHOT["calendar"]["days"][i:i + 7]) for i in range(0, len(SNAPSHOT["calendar"]["days"]), 7)]
 
 
