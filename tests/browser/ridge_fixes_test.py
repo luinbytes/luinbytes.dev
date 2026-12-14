@@ -16,7 +16,8 @@ from browser_test import (
     GITHUB_API, LEGACY_HASHES, MAC_USER_AGENT, SNAPSHOT, fulfill_github, stub_github_api, test_port, wait_for_preview,
 )
 
-SHORT_VIEWPORTS = ((844, 390), (667, 375), (568, 320))
+ANDROID_USER_AGENT = "Mozilla/5.0 (Linux; Android 15; Pixel 8) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/149.0.0.0 Mobile Safari/537.36"
+SHORT_VIEWPORTS =((844, 390), (667, 375), (568, 320))
 WEEKS = [sum(SNAPSHOT["calendar"]["days"][i:i + 7]) for i in range(0, len(SNAPSHOT["calendar"]["days"]), 7)]
 
 
@@ -822,6 +823,62 @@ class RidgeFixesTests(unittest.TestCase):
         contact = self.stop(page, 3).get_by_role("link").last
         contact.scroll_into_view_if_needed()
         expect(contact).to_be_in_viewport()
+
+    def phone(self, scheme: str, errors: list[str]) -> Page:
+        """A Pixel-class Android Chrome phone in `scheme`, collecting page errors."""
+        page = self.new_page(viewport={"width": 412, "height": 915}, device_scale_factor=2.625, is_mobile=True, has_touch=True,
+                             user_agent=ANDROID_USER_AGENT, color_scheme=scheme)
+        page.on("pageerror", lambda error: errors.append(str(error)))
+        return page
+
+    def assert_backdrop(self, page: Page) -> None:
+        backdrop = page.evaluate("""() => [getComputedStyle(document.body, '::before').backgroundImage,
+                                           getComputedStyle(document.body, '::after').clipPath]""")
+        self.assertIn("radial-gradient", backdrop[0])
+        self.assertIn("linear-gradient", backdrop[0])
+        self.assertTrue(backdrop[1].startswith("polygon("), backdrop[1])
+
+    # 7. The canvas mounts and draws on a phone in both schemes.
+    def test_canvas_draws_on_a_phone_in_both_schemes(self) -> None:
+        for scheme in ("dark", "light"):
+            with self.subTest(scheme=scheme):
+                errors: list[str] = []
+                page = self.phone(scheme, errors)
+                self.goto_home(page)
+                # resize() sizes the canvas and paints in the same task, so a sized canvas has drawn.
+                expect(page.locator("canvas[width][height]")).to_have_count(1)
+                alpha = page.evaluate("""() => {
+                  const c = document.querySelector('canvas');
+                  return c.getContext('2d').getImageData(c.width >> 1, c.height >> 1, 1, 1).data[3];
+                }""")
+                self.assertEqual(alpha, 255)
+                self.assertEqual(errors, [])
+
+    # 8. The CSS backdrop stands in when the page's script and stylesheet arrive empty (a CDN served them as 0 bytes).
+    def test_empty_entry_assets_leave_the_backdrop_behind_the_static_page(self) -> None:
+        for scheme in ("dark", "light"):
+            with self.subTest(scheme=scheme):
+                errors: list[str] = []
+                page = self.phone(scheme, errors)
+                page.route(re.compile(r".*/assets/index-[^/]+\.(js|css)$"), lambda route: route.fulfill(
+                    status=200, body="", content_type="text/css" if route.request.url.endswith(".css") else "text/javascript"))
+                # goto waits for load, which follows module script execution: the empty script has run by then.
+                self.assertEqual(page.goto(f"{self.base_url}/").status, 200)
+                expect(page.locator("[data-home]:not([data-ready])")).to_have_count(1)
+                self.assert_backdrop(page)
+                self.assertEqual(errors, [])
+
+    # 9. Without a 2D canvas the page still mounts, over the same backdrop.
+    def test_page_mounts_over_the_backdrop_without_a_canvas(self) -> None:
+        for scheme in ("dark", "light"):
+            with self.subTest(scheme=scheme):
+                errors: list[str] = []
+                page = self.phone(scheme, errors)
+                page.add_init_script("HTMLCanvasElement.prototype.getContext = () => null;")
+                self.goto_home(page)
+                self.assert_backdrop(page)
+                expect(page.get_by_role("heading", name="Lu", exact=True)).to_be_visible()
+                self.assertEqual(errors, [])
 
     def test_no_javascript_shows_repo_details_as_plain_content(self) -> None:
         page = self.new_page(java_script_enabled=False)
