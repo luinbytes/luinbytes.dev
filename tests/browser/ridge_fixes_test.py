@@ -832,11 +832,17 @@ class RidgeFixesTests(unittest.TestCase):
         return page
 
     def assert_backdrop(self, page: Page) -> None:
-        backdrop = page.evaluate("""() => [getComputedStyle(document.body, '::before').backgroundImage,
-                                           getComputedStyle(document.body, '::after').clipPath]""")
-        self.assertIn("radial-gradient", backdrop[0])
-        self.assertIn("linear-gradient", backdrop[0])
-        self.assertTrue(backdrop[1].startswith("polygon("), backdrop[1])
+        sky, ridge = page.evaluate("""() => ['::before', '::after'].map(pseudo => {
+          const { content, position, zIndex, backgroundImage, clipPath } = getComputedStyle(document.body, pseudo);
+          return { pseudo, content, position, zIndex: Number(zIndex), backgroundImage, clipPath };
+        })""")
+        for layer in (sky, ridge):
+            self.assertNotIn(layer["content"], ("none", "normal"), layer["pseudo"])
+            self.assertEqual(layer["position"], "fixed", layer["pseudo"])
+            self.assertLess(layer["zIndex"], 0, layer["pseudo"])
+        self.assertIn("radial-gradient", sky["backgroundImage"])
+        self.assertIn("linear-gradient", sky["backgroundImage"])
+        self.assertTrue(ridge["clipPath"].startswith("polygon("), ridge["clipPath"])
 
     # 7. The canvas mounts and draws on a phone in both schemes.
     def test_canvas_draws_on_a_phone_in_both_schemes(self) -> None:

@@ -27,8 +27,9 @@
   --font-num: "Silkscreen", ui-monospace, monospace;
   /* The Ridge scene's own colours (lib/ridge/math.ts PALETTES) for the CSS backdrop below. */
   --sky: #251a55, #3e2461 30%, #7a3172 50%, #4a1d4e 58%, #090122;
-  --sun: #e59ad0;
-  --haze: #8a3a80;
+  /* Keep scrolling --dim text above 4.5:1 even at the sun's centre. */
+  --sun: #6e4070;
+  --haze: #502055;
   --range: #2b1f60;
 }
 
@@ -45,7 +46,7 @@
     --glass2: rgb(248 241 247 / .94);
     --scrim: rgb(234 220 234 / .5);
     --sky: #c8bfe6, #dcd0ee 30%, #f8d8c8 50%, #f0d2d8 58%, #eadcea;
-    --sun: #fff0c8;
+    --sun: #f9dbc2;
     --haze: #f1bcb8;
     /* Paler than the canvas's ranges: in the static layout every line of copy can scroll over this one. */
     --range: #d3bfdc;
@@ -75,7 +76,7 @@ body:has([data-home])::before {
   --sun-y: 44%;
   background:
     /* A softer sun than the canvas's: in the static layout copy scrolls across it. */
-    radial-gradient(circle at 70% var(--sun-y), color-mix(in srgb, var(--sun) 60%, var(--haze)) 0 6vmin, var(--haze) 8vmin, transparent 22vmin),
+    radial-gradient(circle at 70% var(--sun-y), var(--sun) 0 6vmin, var(--haze) 8vmin, transparent 22vmin),
     linear-gradient(var(--sky));
 }
 /* The front range's crest: the renderer's noise() sampled at 5% steps. */
