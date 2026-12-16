@@ -26,7 +26,8 @@ WINDOWS_USER_AGENT = "Mozilla/5.0 (Windows NT 10.0; Win64; x64) Chrome/149.0.0.0
 EMAIL = "0x6c75@gmail.com"
 CONTACTS = {
     "github.com/luinbytes": "https://github.com/luinbytes",
-    EMAIL: f"mailto:{EMAIL}",
+    "Book a call": "https://cal.com/luinbytes",
+    "Buy me a coffee": "https://buymeacoffee.com/luinbytes",
     "x.com/x6c75": "https://x.com/x6c75",
 }
 
@@ -432,6 +433,7 @@ class ProductionTests(unittest.TestCase):
                 expect(link).to_be_visible()
                 expect(link).to_have_text(label)
                 expect(link).to_have_attribute("href", href)
+        expect(contact.locator('a[href^="mailto:"]')).to_have_count(0)
 
     def test_projects_heading_fits_beside_the_repo_list(self) -> None:
         page = self.new_page(viewport={"width": 1024, "height": 800}, reduced_motion="reduce")
@@ -476,13 +478,13 @@ class ProductionTests(unittest.TestCase):
             ("Home", "Writing Linux, Android and Rust software on GitHub"),
             ("Activity", "Pull requests"),
             ("Projects", "Repos by most recent push"),
-            ("Contact", EMAIL),
+            ("Contact", "Book a call"),
         ):
             with self.subTest(stop=name):
                 stop = page.get_by_role("region", name=name, exact=True)
                 expect(stop.get_by_role("heading")).to_be_visible()
                 expect(stop.get_by_text(copy, exact=False)).to_be_visible()
-        expect(page.get_by_role("link", name=EMAIL, exact=True)).to_have_attribute("href", f"mailto:{EMAIL}")
+        expect(page.get_by_role("link", name="Book a call", exact=True)).to_have_attribute("href", "https://cal.com/luinbytes")
 
     def test_privacy_renders_its_policy(self) -> None:
         page = self.new_page()

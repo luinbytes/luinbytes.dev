@@ -365,9 +365,17 @@
   .home[data-ready] .links a { font-size: min(clamp(26px, 5vw, 52px), 12dvh - 30px); }
 }
 
-/* Short portrait phones: below about 555px the repo list caps to the room left under the title, so it ends above the waypoints. */
+/* Short desktops: Contact's four links sit two by two below about 780px, so they end above the waypoints at full size. */
+@media (width > 720px) and (500px < height <= 780px) {
+  .home[data-ready] .links { grid-template-columns: repeat(2, max-content); column-gap: clamp(32px, 5vw, 72px); }
+}
+
+/* Short portrait phones: below about 555px the repo list caps to the room left under the title, so it ends above the waypoints.
+   Contact's title and links shrink with the height so its four links end above them too. */
 @media (max-width: 720px) and (500px < height <= 640px) {
   .home[data-ready] .list { max-height: min(46vh, 100dvh - 300px); }
+  .home[data-ready] [data-stop="3"] .title { font-size: min(clamp(64px, 11vw, 132px), 26dvh - 78px); }
+  .home[data-ready] [data-stop="3"] .links a { font-size: min(clamp(26px, 5vw, 52px), 9dvh - 22px); }
 }
 
 /* Short phones: tighter stat rows lower the stats' top below the summit, so its label clears them. */
