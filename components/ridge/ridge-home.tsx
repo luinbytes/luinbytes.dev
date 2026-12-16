@@ -683,7 +683,8 @@ export function RidgeHome({ data }: { data: GithubData }) {
           <p className={`${styles.px} ${styles.sub}`}>Where to find Lu.</p>
           <ul className={styles.links}>
             <li><span className={styles.px}>GitHub</span><a href={githubUrl} rel="me">github.com/{data.login}</a></li>
-            <li><span className={styles.px}>Email</span><a href="mailto:0x6c75@gmail.com">0x6c75@gmail.com</a></li>
+            <li><span className={styles.px}>Cal.com</span><a href="https://cal.com/luinbytes" rel="me">Book a call</a></li>
+            <li><span className={styles.px}>Buy Me a Coffee</span><a href="https://buymeacoffee.com/luinbytes" rel="me">Buy me a coffee</a></li>
             <li><span className={styles.px}>X</span><a href="https://x.com/x6c75" rel="me">x.com/x6c75</a></li>
           </ul>
         </section>
