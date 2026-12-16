@@ -35,7 +35,7 @@
     "picomatch": "file:vendor/picomatch",
     "typescript": "5.9.3",
     "typescript-eslint": "8.72.2",
-    "vite": "8.3.3"
+    "vite": "8.4.4"
   },
   "overrides": {
     "@typescript-eslint/typescript-estree": {
