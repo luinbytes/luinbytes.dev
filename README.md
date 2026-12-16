@@ -24,7 +24,7 @@ npm ci
 npm run dev
 ```
 
-Open [http://localhost:5173](http://localhost:5173).
+Open [http://127.0.0.1:5173](http://127.0.0.1:5173).
 
 Set up Playwright and Chromium in the repo-local Python environment.
 
@@ -81,10 +81,10 @@ through GitHub Pages.
 Before the artifact build, deployment runs the dependency audit, lint, and unit
 tests, and the build job runs the production build. The production browser
 suite runs in `.github/workflows/checks.yml` on pull requests into `master` or
-`nightly`, and on pushes to `master` it also runs in the Deploy workflow as its
-own job, in parallel with the rest of the pipeline. Deployment depends on both
-the build and that browser job, so a failed or cancelled verification or
-browser suite prevents deployment.
+`nightly` and on pushes to `nightly`. On pushes to `master` it runs in the
+Deploy workflow instead, as its own job, in parallel with the rest of the
+pipeline. Deployment depends on both the build and that browser job, so a
+failed or cancelled verification or browser suite prevents deployment.
 
 Verification and artifact build both check out the event's immutable
 `github.sha`, including when a branch advances during a run. Pull requests
@@ -159,6 +159,6 @@ did not cover the domain, so the Cloudflare-to-GitHub hop may be unencrypted.
 These headers and that hop are configured in Cloudflare and GitHub Pages
 settings, not in this repository.
 
-Pull requests run dependency auditing, lint, unit tests, and the production browser
-suite. Deployment actions use pinned commits, and only the deployment job receives
-Pages write and identity-token permissions.
+Pull requests and pushes to `nightly` run dependency auditing, lint, unit tests,
+and the production browser suite. Deployment actions use pinned commits, and
+only the deployment job receives Pages write and identity-token permissions.

@@ -188,7 +188,7 @@ export function PaletteDialog({ initialQuery, onOpenChange, data, onGoStop, onOp
             value={query}
             onChange={(event) => { setQuery(event.target.value); setSelectedKey(null); }}
           />
-          <button ref={closeRef} type="button" className={styles.close} aria-label="Close search" onClick={close}>
+          <button ref={closeRef} type="button" className={styles.close} aria-label={shortcut ? "Close search (Esc)" : "Close search"} aria-keyshortcuts={shortcut ? "Escape" : undefined} onClick={close}>
             {shortcut ? <kbd>esc</kbd> : <X size={18} aria-hidden="true" />}
           </button>
         </div>
