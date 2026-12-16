@@ -9,6 +9,7 @@ import {
   noise,
   riseForSummitBelow,
   ridgeBlend,
+  ridgeTop,
   ridgeU,
   skyAt,
   sunHeight,
@@ -76,17 +77,29 @@ export function createRidgeRenderer(canvas: HTMLCanvasElement, { weeks }: { week
   let img: ImageData | null = null;
   let px = new Uint32Array(0); // img.data as one little-endian RGBA word per pixel
   let tops = new Float64Array(0); // 3 rows of W range tops
+  // The weekly curve's top and blend weight per column (as `frontTop` computes them), kept while the camera and rise hold.
+  let curve = new Float64Array(0);
+  let blend = new Float64Array(0);
+  let curveCam = NaN;
+  let curveRise = NaN;
   const sky = { dark: new Float64Array(0), light: new Float64Array(0) }; // H rows of rgb per scheme
-  // The sky (gradient, sun, stars) only moves with the camera, so a settled camera reuses it while the ranges drift.
+  // The bare gradient packed per row and dither column (x & 7), 8 per row: every sky pixel away from the sun and stars.
+  const flatSky = { dark: new Uint32Array(0), light: new Uint32Array(0) };
+  // The sky only moves with the camera, and away from the sun's box only through the stars' step (floor(cam * W / 4)):
+  // a cache keyed on that step serves a settled camera whole, and the slow tail of a pan everywhere but near the sun.
   let skyCache = new Uint32Array(0);
   let cacheKey = "";
+  let cacheCam = NaN;
   let prevKey = "";
+  let prevCam = NaN;
+  let streak = 0; // draws in a row with the same key, after the first
 
   function resize(cssWidth: number, cssHeight: number) {
     const w = Math.max(1, Math.ceil(cssWidth / PIXEL));
     const h = Math.max(1, Math.ceil(cssHeight / PIXEL));
     aspect = cssWidth > 0 && cssHeight > 0 ? cssWidth / cssHeight : 1;
     cacheKey = prevKey = ""; // the sun's shape follows the aspect
+    curveCam = NaN;
     if (w === W && h === H && img) return;
     W = w;
     H = h;
@@ -95,10 +108,16 @@ export function createRidgeRenderer(canvas: HTMLCanvasElement, { weeks }: { week
     img = ctx!.createImageData(W, H);
     px = new Uint32Array(img.data.buffer, img.data.byteOffset, W * H);
     tops = new Float64Array(3 * W);
+    curve = new Float64Array(W);
+    blend = new Float64Array(W);
     skyCache = new Uint32Array(W * H);
     for (const scheme of ["dark", "light"] as const) {
       const rows = (sky[scheme] = new Float64Array(3 * H));
-      for (let y = 0; y < H; y++) skyAt(y / H, rows, y * 3, PALETTES[scheme].sky);
+      const flat = (flatSky[scheme] = new Uint32Array(8 * H));
+      for (let y = 0; y < H; y++) {
+        skyAt(y / H, rows, y * 3, PALETTES[scheme].sky);
+        for (let i = 0; i < 8; i++) flat[y * 8 + i] = pack(rows[y * 3], rows[y * 3 + 1], rows[y * 3 + 2], DITHER[((y & 7) << 3) + i]);
+      }
     }
   }
 
@@ -115,18 +134,20 @@ export function createRidgeRenderer(canvas: HTMLCanvasElement, { weeks }: { week
   const crest = (week: number, cam: number) => crestAt(shape.count > 1 ? week / (shape.count - 1) : 0, cam);
   const peakU = shape.count > 1 ? shape.peak / (shape.count - 1) : 0;
 
-  /** One sky pixel (gradient, sun glow, stars), dithered and packed. */
-  function skyPixel(x: number, y: number, cam: number, palette: RidgePalette, skyRows: Float64Array) {
+  /** One sky pixel (gradient, sun glow, stars), dithered and packed. `flat` is the scheme's `flatSky`. */
+  function skyPixel(x: number, y: number, cam: number, palette: RidgePalette, skyRows: Float64Array, flat: Uint32Array) {
     const { haze, sun } = palette;
     const ty = y / H;
     const sunX = 0.7 - cam * 0.08;
     const dy = ty - sunHeight(aspect);
+    const dx = (x / W - sunX) * aspect;
+    // Outside this box the glow cannot reach; with no star possible either, the pixel is the bare gradient.
+    const glow = dx < SUN_REACH && dx > -SUN_REACH && dy < SUN_REACH && dy > -SUN_REACH;
+    if (!glow && !(palette.stars && ty < 0.35)) return flat[y * 8 + (x & 7)];
     let r = skyRows[y * 3];
     let g = skyRows[y * 3 + 1];
     let b = skyRows[y * 3 + 2];
-    const dx = (x / W - sunX) * aspect;
-    // Outside this box the glow cannot reach, so skip the square root.
-    if (dx < SUN_REACH && dx > -SUN_REACH && dy < SUN_REACH && dy > -SUN_REACH) {
+    if (glow) {
       const dist = Math.sqrt(dx * dx + dy * dy);
       if (dist < SUN_R) {
         const m = clamp01((dist / SUN_R) * 0.6);
@@ -178,44 +199,87 @@ export function createRidgeRenderer(canvas: HTMLCanvasElement, { weeks }: { week
     const palette = PALETTES[scheme];
     const { layers, haze, bg } = palette;
     const skyRows = sky[scheme];
+    const flat = flatSky[scheme];
+    // Locals: the closure's buffers and sizes change only on resize.
+    const w = W;
+    const h = H;
+    const out = px;
+    const top = tops;
+    const cache = skyCache;
 
-    for (let x = 0; x < W; x++) {
-      const fx = x / W;
-      for (let j = 0; j < 3; j++) {
-        const top = rough(j, fx, cam, t);
-        // The front range blends into the weekly curve across the Ridge stop.
-        tops[j * W + x] = j === 2 ? frontTop(shape, fx, cam, top, rise) : top;
+    if (cam !== curveCam || rise !== curveRise) {
+      for (let x = 0; x < w; x++) {
+        const u = ridgeU(x / w, cam);
+        const e = (blend[x] = ridgeBlend(u));
+        curve[x] = e ? ridgeTop(shape.level(clamp01(u)), rise) : 0;
       }
+      curveCam = cam;
+      curveRise = rise;
+    }
+    let highest = Infinity; // the highest crest: rows at or above it are all sky
+    for (let x = 0; x < w; x++) {
+      const fx = x / w;
+      top[x] = rough(0, fx, cam, t);
+      top[w + x] = rough(1, fx, cam, t);
+      // The front range blends into the weekly curve across the Ridge stop: `frontTop`, with the curve cached.
+      const r = rough(2, fx, cam, t);
+      const e = blend[x];
+      top[2 * w + x] = e ? r + (curve[x] - r) * e : r;
+      highest = Math.min(highest, top[x], top[w + x], top[2 * w + x]);
     }
 
-    // Two draws in a row at the same camera: cache the whole sky once and copy it from then on.
-    const key = `${scheme} ${cam}`;
-    if (key === prevKey && key !== cacheKey) {
-      for (let y = 0, p = 0; y < H; y++) for (let x = 0; x < W; x++, p++) skyCache[p] = skyPixel(x, y, cam, palette, skyRows);
+    // Three draws in a row with the same sky key (a slow pan), or two at the same camera (settled): cache the whole sky
+    // and reuse it from then on. A camera that settles off the cached one caches again there, so drift copies the sky whole.
+    const key = `${scheme} ${Math.floor(cam * w * 0.25)}`;
+    streak = key === prevKey ? streak + 1 : 0;
+    if ((streak > 1 && key !== cacheKey) || (streak && cam === prevCam && cam !== cacheCam)) {
+      for (let y = 0, p = 0; y < h; y++) for (let x = 0; x < w; x++, p++) cache[p] = skyPixel(x, y, cam, palette, skyRows, flat);
       cacheKey = key;
+      cacheCam = cam;
     }
     prevKey = key;
+    prevCam = cam;
     const cached = key === cacheKey;
+    // Once the camera has moved off the cached one, pixels near the sun (where it was or is now) are drawn fresh.
+    // The box holds the glow's reach at both cameras, a pixel wider on every side so rounding can never leave a glow pixel out.
+    let boxTop = h;
+    let boxBottom = -1;
+    let boxLeft = w;
+    let boxRight = -1;
+    if (cached && cam !== cacheCam) {
+      const sh = sunHeight(aspect);
+      const reachX = SUN_REACH / aspect;
+      boxTop = Math.floor((sh - SUN_REACH) * h) - 1;
+      boxBottom = Math.ceil((sh + SUN_REACH) * h) + 1;
+      boxLeft = Math.floor((0.7 - Math.max(cam, cacheCam) * 0.08 - reachX) * w) - 1;
+      boxRight = Math.ceil((0.7 - Math.min(cam, cacheCam) * 0.08 + reachX) * w) + 1;
+    }
 
-    for (let y = 0, p = 0; y < H; y++) {
-      const ty = y / H;
+    for (let y = 0, p = 0; y < h; y++) {
+      const ty = y / h;
       const bgMix = clamp01((ty - 0.74) * 2);
       const row = (y & 7) << 3;
-      for (let x = 0; x < W; x++, p++) {
+      const boxRow = y >= boxTop && y <= boxBottom;
+      if (ty <= highest && cached && !boxRow) {
+        out.set(cache.subarray(p, p + w), p);
+        p += w;
+        continue;
+      }
+      for (let x = 0; x < w; x++, p++) {
         // The nearest range the pixel is below wins; each range fully overwrites what is behind it.
         let j = 2;
-        while (j >= 0 && ty <= tops[j * W + x]) j--;
+        while (j >= 0 && ty <= top[j * w + x]) j--;
         if (j < 0) {
-          px[p] = cached ? skyCache[p] : skyPixel(x, y, cam, palette, skyRows);
+          out[p] = cached && !(boxRow && x >= boxLeft && x <= boxRight) ? cache[p] : skyPixel(x, y, cam, palette, skyRows, flat);
           continue;
         }
-        const k = (ty - tops[j * W + x]) * 4;
+        const k = (ty - top[j * w + x]) * 4;
         const a = clamp01(HAZE[j] * (1 - k));
         const l = layers[j];
         const lr = l[0] + (haze[0] - l[0]) * a;
         const lg = l[1] + (haze[1] - l[1]) * a;
         const lb = l[2] + (haze[2] - l[2]) * a;
-        px[p] = pack(lr + (bg[0] - lr) * bgMix, lg + (bg[1] - lg) * bgMix, lb + (bg[2] - lb) * bgMix, DITHER[row + (x & 7)]);
+        out[p] = pack(lr + (bg[0] - lr) * bgMix, lg + (bg[1] - lg) * bgMix, lb + (bg[2] - lb) * bgMix, DITHER[row + (x & 7)]);
       }
     }
     if (marker) drawMarker(marker.u, marker.alpha, cam, scheme);

@@ -8,6 +8,7 @@ import { easeTowards, smoothDamp } from "@/lib/ridge/math";
 import { startLiveRepos } from "./live-repos";
 import {
   STOPS,
+  boxesOverlap,
   createWheelGesture,
   number,
   ridgeHeadline,
@@ -215,6 +216,9 @@ export function RidgeHome({ data }: { data: GithubData }) {
     // and the readout is placed from the marker every frame, so both ride the camera with the range.
     const tip = tipRef.current;
     const hover = { week: -1, on: false, u: 0, v: 0, vis: 0 };
+    // The readout's size (measured when its text changes) and, while it shows, its box and opacity: the summit label yields to it.
+    let tipSize = { w: 0, h: 0 };
+    let tipBox: { x: number; y: number; w: number; h: number; alpha: number } | null = null;
     // A week picked (by keyboard) while the camera is still on its way to Activity; shown once it arrives.
     let pending = -1;
     const weekU = (wi: number) => (weeks.length > 1 ? wi / (weeks.length - 1) : 0);
@@ -247,11 +251,12 @@ export function RidgeHome({ data }: { data: GithubData }) {
       if (!tip) return;
       const alpha = hoverAlpha();
       write(tip, "opacity", String(alpha));
+      tipBox = null;
       if (!alpha || !renderer) return;
       // The exact (unsnapped) crest, so the readout slides smoothly instead of stepping a pixel column at a time.
       const c = renderer.crestAt(hover.u, a.cam, true);
-      const x = c.x * vw;
-      write(tip, "transform", `translate(${Math.min(vw - 190, x + 14)}px, ${c.y * vh - 64}px)`);
+      tipBox = { x: Math.min(vw - 190, c.x * vw + 14), y: c.y * vh - 64, ...tipSize, alpha };
+      write(tip, "transform", `translate(${tipBox.x}px, ${tipBox.y}px)`);
     };
 
     const place = () => {
@@ -284,11 +289,13 @@ export function RidgeHome({ data }: { data: GithubData }) {
       const summit = summitRef.current;
       if (summit && renderer) {
         const s = renderer.summit(cam);
-        write(summit, "opacity", String(clamp01(1 - Math.abs(cam - 1) * 2.5)));
         // The text stands on the exact crest, placed with a transform: it rides the camera with the range instead of stepping
         // a pixel column at a time (and bobbing along the slope between steps), and moves without a layout.
         const x = s.x * vw;
         const top = s.y * vh - label.h - label.leader + 4;
+        // A week readout over the label fades it out, so the two never print on top of each other.
+        const under = tipBox && boxesOverlap(tipBox, { x: label.flip ? x - label.w : x, y: top, w: label.w, h: label.h }) ? tipBox.alpha : 0;
+        write(summit, "opacity", String(clamp01(1 - Math.abs(cam - 1) * 2.5) * (1 - under)));
         write(summit, "transform", `translate3d(${x}px, ${top}px, 0)`);
         // The 1px leader reaches the range as drawn in the column it crosses, ending a few pixels into its first row.
         const row = renderer.frontRow((x + (label.flip ? -0.5 : 0.5)) / vw);
@@ -440,6 +447,7 @@ export function RidgeHome({ data }: { data: GithubData }) {
       if (hover.week !== wi) {
         tip.children[0].textContent = `Week of ${weekLabel(data.calendar.start, wi)}`;
         tip.children[1].textContent = contributions(weeks[wi]);
+        tipSize = { w: tip.offsetWidth, h: tip.offsetHeight };
       }
       // A marker that was hidden appears on its week; a showing one glides there along the ridge,
       // dropping any speed it still carries towards a week on the other side.
@@ -675,7 +683,8 @@ export function RidgeHome({ data }: { data: GithubData }) {
           <p className={`${styles.px} ${styles.sub}`}>Where to find Lu.</p>
           <ul className={styles.links}>
             <li><span className={styles.px}>GitHub</span><a href={githubUrl} rel="me">github.com/{data.login}</a></li>
-            <li><span className={styles.px}>Email</span><a href="mailto:0x6c75@gmail.com">0x6c75@gmail.com</a></li>
+            <li><span className={styles.px}>Cal.com</span><a href="https://cal.com/luinbytes" rel="me">Book a call</a></li>
+            <li><span className={styles.px}>Buy Me a Coffee</span><a href="https://buymeacoffee.com/luinbytes" rel="me">Buy me a coffee</a></li>
             <li><span className={styles.px}>X</span><a href="https://x.com/x6c75" rel="me">x.com/x6c75</a></li>
           </ul>
         </section>
