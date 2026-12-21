@@ -5,7 +5,7 @@ import { STOPS, stopHash } from "@/components/ridge/ridge-copy";
 export default function NotFound() {
   return (
     <div className={styles.page} data-scene="">
-      <div className={styles.sky} aria-hidden="true" />
+      <canvas className={styles.sky} aria-hidden="true" data-sky="" />
       <a className={styles.skip} href="#main">Skip to content</a>
       <header className={styles.header}>
         <a className={styles.mark} href="/">Lu</a>
@@ -20,11 +20,6 @@ export default function NotFound() {
           <span aria-hidden="true">→</span>
         </a>
       </main>
-
-      <p className={styles.marker} aria-hidden="true">
-        <b>You are here</b>
-        <span>Error 404</span>
-      </p>
 
       <nav className={styles.way} aria-label="Sections">
         {STOPS.map(({ index, id, title }) => (
