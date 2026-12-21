@@ -14,8 +14,9 @@ export default function PrivacyPage() {
 
           <div className={styles.card}>
             <p>
-              This page covers Lu's watch faces on Google Play and personal software
-              that Lu runs on luinbytes.dev.
+              This policy covers the apps Lu publishes and this website. Lu
+              doesn't sell or share anyone's data, and nothing here runs ads or
+              analytics.
             </p>
 
             <section id="watch-faces">
@@ -32,28 +33,44 @@ export default function PrivacyPage() {
               </p>
             </section>
 
-            <section>
+            <section id="patter">
+              <h2>Patter keyboard</h2>
+              <p>
+                Patter is a fully local Android keyboard with no internet permission.
+                It collects nothing. Its full policy is on the{" "}
+                <a href="/patter/privacy.html">Patter privacy page</a>.
+              </p>
+            </section>
+
+            <section id="website">
+              <h2>This website</h2>
+              <p>
+                luinbytes.dev sets no cookies and has no analytics. To show the
+                Projects list, your browser asks GitHub's public API for Lu's repos,
+                so GitHub sees that request like any other visit. The result is kept
+                in your browser's session storage for ten minutes and is never sent
+                to Lu.
+              </p>
+            </section>
+
+            <section id="lumi-health">
               <h2>Lumi Health</h2>
               <p>
-                Lu uses an OAuth client named Lumi Health. That client is personal
-                software for the site owner's own tools. It is not a public product
-                and it is not a multi-user service.
+                Lumi Health is an OAuth client for Lu's own personal tools. It is not a
+                public product and it isn't offered to anyone else.
+              </p>
+              <p>
+                It may request read-only access to Lu's own Google Health profile,
+                settings and sleep data. That data stays on Lu's own machines, and it
+                is never sold or shared with anyone.
               </p>
             </section>
 
-            <section>
-              <h2>What Lumi Health may request</h2>
+            <section id="changes">
+              <h2>Changes</h2>
               <p>
-                The OAuth client may request read-only access to a Google Health
-                profile, settings, and sleep data.
-              </p>
-            </section>
-
-            <section>
-              <h2>How Lumi Health data is used</h2>
-              <p>
-                Requested data is used only on the owner's own machines for personal
-                use. It is not sold. It is not shared with third parties.
+                If this policy changes, the date at the top of this page changes with
+                it.
               </p>
             </section>
 
