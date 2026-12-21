@@ -415,12 +415,22 @@ class ProductionTests(unittest.TestCase):
                 expect(search).to_be_focused()
                 expect(search).to_have_value("" if cancel else "rust")
 
-    def test_plain_pages_ship_no_scripts(self) -> None:
-        for path in ("/privacy", "/missing"):
-            with self.subTest(path=path):
-                page = self.new_page()
-                page.goto(f"{self.base_url}{path}")
-                expect(page.locator("script, link[rel=modulepreload]")).to_have_count(0)
+    def test_privacy_ships_no_scripts(self) -> None:
+        page = self.new_page()
+        page.goto(f"{self.base_url}/privacy")
+        expect(page.locator("script, link[rel=modulepreload]")).to_have_count(0)
+
+    def test_missing_page_draws_the_ridge_without_react(self) -> None:
+        page = self.new_page()
+        page.goto(f"{self.base_url}/missing")
+        expect(page.locator("script")).to_have_count(1)
+        expect(page.locator('link[rel=modulepreload][href*="/react-"]')).to_have_count(0)
+        page.wait_for_function("""() => {
+          const canvas = document.querySelector("canvas[data-sky]");
+          if (!canvas || !canvas.width) return false;
+          const [r, g, b, a] = canvas.getContext("2d").getImageData(0, 0, 1, 1).data;
+          return a === 255 && r + g + b > 0;
+        }""")
 
     def test_contact_shows_links(self) -> None:
         page = self.new_page(reduced_motion="reduce")
