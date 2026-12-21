@@ -30,13 +30,13 @@ function prerenderDevelopment(): Plugin {
   };
 }
 
-function exportPlainPageStyles(): Plugin {
+function exportStaticPageStyles(): Plugin {
   return {
-    name: "site-plain-page-styles",
+    name: "site-static-page-styles",
     apply: "build",
     enforce: "post",
     transform(_code, id) {
-      if (/\/plain-page\.module\.css\?static=(privacy|404)$/.test(id)) {
+      if (/\/(plain-page\.module\.css\?static=privacy|not-found\.module\.css\?static=404)$/.test(id)) {
         // Keep the scoped CSS. Route-specific IDs keep Vite from emitting a shared JS wrapper.
         return { code: "", moduleSideEffects: "no-treeshake" };
       }
@@ -48,7 +48,7 @@ export default defineConfig(({ isSsrBuild }) => ({
   appType: "mpa",
   base: "/",
   define: { "import.meta.env.BUILD_YEAR": JSON.stringify(new Date().getFullYear()) },
-  plugins: [react(), prerenderDevelopment(), exportPlainPageStyles()],
+  plugins: [react(), prerenderDevelopment(), exportStaticPageStyles()],
   resolve: { alias: { "@": fileURLToPath(new URL("./", import.meta.url)) } },
   build: {
     outDir: isSsrBuild ? ".prerender" : "out",

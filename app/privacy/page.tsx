@@ -53,19 +53,6 @@ export default function PrivacyPage() {
               </p>
             </section>
 
-            <section id="lumi-health">
-              <h2>Lumi Health</h2>
-              <p>
-                Lumi Health is an OAuth client for Lu's own personal tools. It is not a
-                public product and it isn't offered to anyone else.
-              </p>
-              <p>
-                It may request read-only access to Lu's own Google Health profile,
-                settings and sleep data. That data stays on Lu's own machines, and it
-                is never sold or shared with anyone.
-              </p>
-            </section>
-
             <section id="changes">
               <h2>Changes</h2>
               <p>
