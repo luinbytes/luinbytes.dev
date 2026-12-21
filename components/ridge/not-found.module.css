@@ -122,8 +122,17 @@
   .wp span { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); white-space: nowrap; }
 }
 
-/* Dawn: labels on chips over the darker front range, as on the home. */
+/* Dawn: the ranges are darker than the sky, so small text that can fall over them sits on light glass, as on the home. */
 @media (prefers-color-scheme: light) {
+  .lede {
+    width: fit-content;
+    margin-left: -10px;
+    padding: 4px 10px;
+    border-radius: 8px;
+    background: var(--glass);
+    backdrop-filter: blur(12px);
+    -webkit-backdrop-filter: blur(12px);
+  }
   .wp span {
     padding: 0 6px;
     border-radius: 6px;
