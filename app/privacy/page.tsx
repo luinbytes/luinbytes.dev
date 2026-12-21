@@ -9,16 +9,31 @@ export default function PrivacyPage() {
         <article>
           <h1 className={styles.title}>Privacy Policy</h1>
           <p className={styles.updated}>
-            Last updated <time dateTime="2026-10-26">26 Oct 2026</time>
+            Last updated <time dateTime="2026-12-21">21 Dec 2026</time>
           </p>
 
           <div className={styles.card}>
             <p>
-              This page covers personal software that Lu runs on luinbytes.dev.
+              This page covers Lu's watch faces on Google Play and personal software
+              that Lu runs on luinbytes.dev.
             </p>
 
+            <section id="watch-faces">
+              <h2>Bitcrush and Afterglow watch faces</h2>
+              <p>
+                The Bitcrush and Afterglow watch faces for Wear OS collect nothing. They
+                contain no code, so they cannot store, send or share personal data, and
+                they have no ads, analytics or tracking.
+              </p>
+              <p>
+                Complications you add, such as battery, steps, heart rate or calendar
+                events, come from your watch and the apps on it. The watch face only
+                draws them on your screen and never stores or sends them.
+              </p>
+            </section>
+
             <section>
-              <h2>Who</h2>
+              <h2>Lumi Health</h2>
               <p>
                 Lu uses an OAuth client named Lumi Health. That client is personal
                 software for the site owner's own tools. It is not a public product
@@ -27,7 +42,7 @@ export default function PrivacyPage() {
             </section>
 
             <section>
-              <h2>What may be requested</h2>
+              <h2>What Lumi Health may request</h2>
               <p>
                 The OAuth client may request read-only access to a Google Health
                 profile, settings, and sleep data.
@@ -35,7 +50,7 @@ export default function PrivacyPage() {
             </section>
 
             <section>
-              <h2>How that data is used</h2>
+              <h2>How Lumi Health data is used</h2>
               <p>
                 Requested data is used only on the owner's own machines for personal
                 use. It is not sold. It is not shared with third parties.
