@@ -508,6 +508,10 @@ class ProductionTests(unittest.TestCase):
         self.assertEqual(response.status, 404)
         expect(page.get_by_role("heading", name="Off the map")).to_be_visible()
         expect(page.get_by_role("link", name="Back to the ridge")).to_have_attribute("href", "/")
+        waypoints = page.get_by_role("navigation", name="Sections").get_by_role("link")
+        expect(waypoints).to_have_count(4)
+        for link, stop in zip(waypoints.all(), ("home", "activity", "projects", "contact")):
+            expect(link).to_have_attribute("href", f"/#{stop}")
 
     def test_exported_share_card_matches_metadata(self) -> None:
         page = self.new_page()

@@ -62,17 +62,17 @@ body {
   font: 16px/1.5 var(--font-sans);
   -webkit-font-smoothing: antialiased;
 }
-/* The Ridge home's backdrop: sky, sun and one range in plain CSS, under the canvas. It shows until the canvas draws, and stays
-   if the canvas or the script never runs. It lives here, not in the page's own stylesheet, so it survives that file failing too. */
-body:has([data-home])::before,
-body:has([data-home])::after {
+/* The Ridge backdrop: sky, sun and one range in plain CSS. On the home it sits under the canvas, shows until the canvas draws, and
+   stays if the canvas or the script never runs; the 404 page shows it alone. It lives here, not in the page's own stylesheet, so it survives that file failing too. */
+body:has([data-scene])::before,
+body:has([data-scene])::after {
   position: fixed;
   inset: 0;
   z-index: -1;
   pointer-events: none;
   content: "";
 }
-body:has([data-home])::before {
+body:has([data-scene])::before {
   --sun-y: 44%;
   background:
     /* A softer sun than the canvas's: in the static layout copy scrolls across it. */
@@ -80,14 +80,14 @@ body:has([data-home])::before {
     linear-gradient(var(--sky));
 }
 /* The front range's crest: the renderer's noise() sampled at 5% steps. */
-body:has([data-home])::after {
+body:has([data-scene])::after {
   background: linear-gradient(var(--range) 64%, var(--bg));
   clip-path: polygon(0 63.4%, 5% 62.4%, 10% 60.4%, 15% 59.7%, 20% 59.8%, 25% 60.2%, 30% 59.5%, 35% 58.7%, 40% 57.7%, 45% 58.6%, 50% 58.2%,
     55% 58.1%, 60% 61.4%, 65% 64.3%, 70% 66.8%, 75% 67.3%, 80% 66.6%, 85% 65.8%, 90% 66.7%, 95% 68.8%, 100% 70.5%, 100% 100%, 0 100%);
 }
 /* Portrait screens: the sun sits lower, as the canvas places it (sunHeight), half behind the range. */
 @media (max-aspect-ratio: 1/1) {
-  body:has([data-home])::before { --sun-y: 66%; }
+  body:has([data-scene])::before { --sun-y: 66%; }
 }
 
 button { padding: 0; border: 0; color: inherit; background: none; font: inherit; cursor: pointer; }
