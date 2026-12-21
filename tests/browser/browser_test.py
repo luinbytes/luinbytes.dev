@@ -492,7 +492,7 @@ class ProductionTests(unittest.TestCase):
         self.assertEqual(response.status, 200)
         expect(page).to_have_title("Privacy Policy | Lu")
         expect(page.get_by_role("heading", name="Privacy Policy")).to_be_visible()
-        expect(page.get_by_role("heading", name="Lumi Health")).to_be_visible()
+        expect(page.get_by_role("heading", name="Lumi Health")).to_have_count(0)
         expect(page.get_by_text("21 Dec 2026")).to_be_visible()
         expect(page.get_by_role("heading", name="Bitcrush and Afterglow watch faces")).to_be_visible()
         expect(page.get_by_text(re.compile(r"watch faces for Wear OS collect nothing"))).to_be_visible()
