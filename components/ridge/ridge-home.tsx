@@ -570,7 +570,7 @@ export function RidgeHome({ data }: { data: GithubData }) {
   const legacyAnchor = (i: StopIndex) => !ready && <span id={STOPS[i].legacy} />;
 
   return (
-    <div ref={homeRef} className={styles.home} data-home="" data-ready={ready ? "" : undefined}>
+    <div ref={homeRef} className={styles.home} data-home="" data-scene="" data-ready={ready ? "" : undefined}>
       <a
         className={styles.skip}
         href={stopHash(0)}

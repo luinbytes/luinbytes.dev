@@ -1,4 +1,4 @@
-/* Static pages (privacy, 404) in the Ridge look, without the canvas. */
+/* The privacy page in the Ridge look, without the canvas. */
 .page {
   min-height: 100dvh;
   padding: max(22px, env(safe-area-inset-top)) max(5vw, 16px, env(safe-area-inset-right)) max(48px, env(safe-area-inset-bottom)) max(5vw, 16px, env(safe-area-inset-left));
@@ -67,4 +67,3 @@
   color: var(--ink);
   text-decoration: none;
 }
-.code { font-family: var(--font-num); font-size: 12px; letter-spacing: .06em; color: var(--dim); }

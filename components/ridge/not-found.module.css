@@ -1,0 +1,181 @@
+/* The 404 page: the Ridge backdrop from app/globals.css, a dither and stars in CSS, and no script. */
+.page {
+  --gl: max(5vw, 16px, env(safe-area-inset-left, 0px));
+  --gr: max(5vw, 16px, env(safe-area-inset-right, 0px));
+  display: flex;
+  flex-direction: column;
+  min-height: 100dvh;
+  padding: 0 var(--gr) 0 var(--gl);
+}
+/* Above the dither (.page::after); .sky and .skip set their own. */
+.page > * { z-index: 1; }
+
+/* The canvas's stars in Dusk, behind the copy. */
+.sky {
+  position: fixed;
+  inset: 0;
+  z-index: -1;
+  pointer-events: none;
+}
+.sky::before {
+  position: absolute;
+  top: 0;
+  left: 0;
+  width: 4px;
+  height: 4px;
+  background: var(--ink);
+  box-shadow: 1vw 38.8vh, 21.6vw 31.2vh, 33.3vw 32.1vh, 54.2vw 29.4vh, 81vw 11.7vh, 70.4vw 29.9vh var(--dim), 68vw 20.7vh,
+    80.1vw 6.9vh, 91.5vw 29.5vh, 57.6vw 38.5vh, 37.5vw 15.4vh, 33.6vw 8.1vh, 43vw 13.8vh, 55.6vw 31.2vh, 6.7vw 12.9vh,
+    50.9vw 18.9vh var(--dim), 90.1vw 4.2vh, 34.7vw 28.6vh, 51.5vw 8.6vh, 28.8vw 16.6vh, 33.6vw 23.3vh, 23.9vw 38.3vh, 85.6vw 27.4vh,
+    51.6vw 22.2vh, 93.1vw 17.9vh, 25.6vw 25.5vh, 33.4vw 17.7vh, 87vw 6.4vh, 8.6vw 18.3vh var(--dim), 8.6vw 41.8vh var(--dim),
+    63vw 7.8vh, 59.1vw 7.5vh, 87.7vw 37.6vh, 90vw 32.4vh;
+  content: "";
+}
+/* The canvas's 4px ordered dither as a checker over the whole scene, range included; the copy sits above it. */
+.page::after {
+  position: fixed;
+  inset: 0;
+  pointer-events: none;
+  background: repeating-conic-gradient(rgb(0 0 0 / .12) 0 25%, rgb(255 255 255 / .04) 0 50%) 0 0 / 8px 8px;
+  content: "";
+}
+@media (prefers-color-scheme: light) {
+  .page::after { background-image: repeating-conic-gradient(rgb(90 40 90 / .05) 0 25%, rgb(255 255 255 / .08) 0 50%); }
+  .sky::before { display: none; }
+}
+
+.skip {
+  position: fixed;
+  left: 16px;
+  top: -60px;
+  z-index: 20;
+  padding: 8px 14px;
+  border-radius: 8px;
+  color: var(--bg);
+  background: var(--ink);
+  text-decoration: none;
+}
+.skip:focus { top: 16px; }
+
+.header {
+  position: relative;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  padding-top: calc(env(safe-area-inset-top, 0px) + 22px);
+}
+
+.mark {
+  margin: -7px -10px;
+  padding: 7px 10px;
+  color: var(--ink);
+  font-size: 20px;
+  font-weight: 700;
+  letter-spacing: -.03em;
+  text-decoration: none;
+}
+
+.num { font-family: var(--font-num); font-size: 12px; letter-spacing: .06em; }
+
+.main { position: relative; padding: 56px 0 48px; }
+.main:focus { outline: none; }
+
+.title {
+  max-width: 7ch;
+  margin: 0;
+  font-size: clamp(64px, 11vw, 132px);
+  font-weight: 800;
+  font-stretch: 112%;
+  line-height: .88;
+  letter-spacing: -.04em;
+  text-wrap: balance;
+}
+
+.lede { max-width: 34ch; margin: 22px 0 0; color: var(--dim); font-size: 16px; }
+
+.back {
+  display: inline-flex;
+  align-items: center;
+  gap: 14px;
+  height: 52px;
+  margin-top: 28px;
+  padding: 0 18px;
+  border: 1px solid var(--line);
+  border-radius: 12px;
+  color: var(--ink);
+  background: var(--glass);
+  backdrop-filter: blur(16px);
+  -webkit-backdrop-filter: blur(16px);
+  text-decoration: none;
+  transition: border-color .2s;
+}
+.back span { color: var(--dim); transition: translate .2s; }
+.back:hover { border-color: var(--ink); }
+.back:hover span { color: var(--ink); translate: 3px 0; }
+
+/* Pinned to the CSS range's crest at x = 85% (65.8% down), the way the home labels its summit. */
+.marker {
+  position: fixed;
+  right: 15%;
+  bottom: calc(34.2% + 30px);
+  margin: 0;
+  color: var(--ink);
+  font-size: 14px;
+  text-align: right;
+  pointer-events: none;
+}
+.marker::after {
+  position: absolute;
+  top: 100%;
+  right: 0;
+  width: 1px;
+  height: 30px;
+  background: var(--ink);
+  opacity: .6;
+  content: "";
+}
+.marker b { display: block; font-size: 20px; }
+.marker span { color: var(--dim); font-family: var(--font-num); font-size: 11px; letter-spacing: .06em; }
+
+/* In the flow at the foot of the page, so short screens scroll to it instead of hiding the copy under it. */
+.way {
+  position: relative;
+  display: flex;
+  margin-top: auto;
+  align-items: center;
+  padding-bottom: calc(env(safe-area-inset-bottom, 0px) + 26px);
+  font-size: 14px;
+}
+.wp {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  min-height: 44px;
+  color: var(--dim);
+  text-decoration: none;
+}
+.wp i {
+  display: block;
+  width: 10px;
+  height: 10px;
+  border: 1.5px solid var(--dim);
+  transform: rotate(45deg);
+  transition: background .3s;
+}
+.wp:hover { color: var(--ink); }
+.wp:hover i { border-color: var(--ink); background: var(--ink); }
+.track { flex: 1; height: 1px; margin: 0 16px; background: var(--line); }
+
+@media (max-width: 720px) {
+  .wp { justify-content: center; min-width: 44px; }
+  .wp span { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); white-space: nowrap; }
+}
+
+/* Short screens: the crest sits too close to the copy to label it. */
+@media (height < 560px) {
+  .marker { display: none; }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .back, .back span, .wp i { transition: none; }
+}
