@@ -1,10 +1,12 @@
 import {
   BAYER,
-  PALETTES,
   PIXEL,
   RIDGE_RISE,
   clamp01,
+  hexToRgb,
   createRidgeShape,
+  discHeight,
+  discScale,
   frontTop,
   noise,
   riseForSummitBelow,
@@ -12,11 +14,12 @@ import {
   ridgeTop,
   ridgeU,
   skyAt,
-  sunHeight,
   yearX,
-  type RidgePalette,
+  type Rgb,
   type RidgeScheme,
 } from "./math.ts";
+import { FIRE, FIRE_H, FIRE_W, TENT, TENT_H, TENT_W, campBlend, campGround, campU, pitchCamp, type CampTent, type Pitch } from "./camp.ts";
+import { STILL_SKIES, moonLit, type RidgeSky } from "./sky.ts";
 
 export interface RidgeFrame {
   /** Stop index 0..3, fractional while the camera pans. */
@@ -24,6 +27,12 @@ export interface RidgeFrame {
   /** Idle drift clock, in the prototype's units (it adds 1.2 per ~50 ms frame). */
   t: number;
   scheme: RidgeScheme;
+  /** The sky to draw (a new object for each change); without one, the scheme's still Dusk or Dawn. */
+  sky?: RidgeSky;
+  /** A stretch of the year to light up on the front range, as year positions. */
+  span?: { from: number; to: number; alpha: number } | null;
+  /** The tent to outline, as an index into the camp. */
+  tent?: number;
   /** The hover marker: year position `u` (fractional between weeks) and how much of it shows, 0..1 (a dithered dissolve). */
   marker?: { u: number; alpha: number } | null;
 }
@@ -42,6 +51,10 @@ export interface RidgeRenderer {
   fitSummitBelow(minY: number): void;
   /** The top (viewport fraction) of the first front-range pixel row in the column at screen fraction `fx`, as last drawn; null off the canvas. */
   frontRow(fx: number): number | null;
+  /** Pitches the camp on Projects with its ground no higher than viewport fraction `top`; null strikes it. */
+  setCamp(tents: readonly CampTent[], top: number | null): void;
+  /** Each pitched tent and its fire as a viewport-fraction box, in the order given to `setCamp`. Narrow screens pitch fewer. */
+  tents(cam: number): { x: number; y: number; w: number; h: number }[];
 }
 
 // Per range, back to front: parallax factor, base height, noise amplitude, haze strength.
@@ -50,7 +63,14 @@ const BASE = [0.52, 0.6, 0.7];
 const AMP = [0.035, 0.045, 0.055];
 const HAZE = [0.5, 0.5, 0.32];
 const SUN_R = 0.09;
-const SUN_REACH = SUN_R * 2.4;
+const MOON_R = 0.065;
+/** The glow ends at this many disc radii. */
+const REACH = 2.4;
+/** The moon's darker patches, in moon radii: centre and size. */
+const MARIA = [[-0.35, -0.3, 0.26], [0.25, 0.1, 0.32], [-0.2, 0.5, 0.18]];
+const FLAME = { r: hexToRgb("#f0703c"), y: hexToRgb("#ffd98a"), w: hexToRgb("#3a2230") };
+/** Canvas pixels a campfire's light carries. */
+const FIRELIGHT = 13;
 /** BAYER scaled to the dither's channel spread. */
 const DITHER = BAYER.map((th) => th * 34);
 
@@ -58,6 +78,8 @@ const DITHER = BAYER.map((th) => th * 34);
 export function pack(r: number, g: number, b: number, d: number) {
   return 0xff000000 | (step(b + d) << 16) | (step(g + d) << 8) | step(r + d);
 }
+const opaque = (c: Rgb) => (0xff000000 | (c[2] << 16) | (c[1] << 8) | c[0]) >>> 0;
+const mixRgb = (a: Rgb, b: Rgb, t: number): Rgb => [a[0] + (b[0] - a[0]) * t, a[1] + (b[1] - a[1]) * t, a[2] + (b[2] - a[2]) * t];
 const step = (v: number) => {
   const q = Math.round(v / 20) * 20;
   return q < 0 ? 0 : q > 255 ? 255 : q;
@@ -82,9 +104,13 @@ export function createRidgeRenderer(canvas: HTMLCanvasElement, { weeks }: { week
   let blend = new Float64Array(0);
   let curveCam = NaN;
   let curveRise = NaN;
-  const sky = { dark: new Float64Array(0), light: new Float64Array(0) }; // H rows of rgb per scheme
+  let sky = STILL_SKIES.dark;
+  let skyRows = new Float64Array(0); // H rows of rgb
   // The bare gradient packed per row and dither column (x & 7), 8 per row: every sky pixel away from the sun and stars.
-  const flatSky = { dark: new Uint32Array(0), light: new Uint32Array(0) };
+  let flat = new Uint32Array(0);
+  let camp: readonly CampTent[] = [];
+  let campTop: number | null = null;
+  let pitches: Pitch[] = [];
   // The sky only moves with the camera, and away from the sun's box only through the stars' step (floor(cam * W / 4)):
   // a cache keyed on that step serves a settled camera whole, and the slow tail of a pan everywhere but near the sun.
   let skyCache = new Uint32Array(0);
@@ -111,13 +137,18 @@ export function createRidgeRenderer(canvas: HTMLCanvasElement, { weeks }: { week
     curve = new Float64Array(W);
     blend = new Float64Array(W);
     skyCache = new Uint32Array(W * H);
-    for (const scheme of ["dark", "light"] as const) {
-      const rows = (sky[scheme] = new Float64Array(3 * H));
-      const flat = (flatSky[scheme] = new Uint32Array(8 * H));
-      for (let y = 0; y < H; y++) {
-        skyAt(y / H, rows, y * 3, PALETTES[scheme].sky);
-        for (let i = 0; i < 8; i++) flat[y * 8 + i] = pack(rows[y * 3], rows[y * 3 + 1], rows[y * 3 + 2], DITHER[((y & 7) << 3) + i]);
-      }
+    skyRows = new Float64Array(3 * H);
+    flat = new Uint32Array(8 * H);
+    pitches = pitchCamp(camp.length, W);
+    setSky(sky);
+  }
+
+  function setSky(next: RidgeSky) {
+    sky = next;
+    cacheKey = prevKey = "";
+    for (let y = 0; y < H; y++) {
+      skyAt(y / H, skyRows, y * 3, sky.palette.sky);
+      for (let i = 0; i < 8; i++) flat[y * 8 + i] = pack(skyRows[y * 3], skyRows[y * 3 + 1], skyRows[y * 3 + 2], DITHER[((y & 7) << 3) + i]);
     }
   }
 
@@ -134,39 +165,56 @@ export function createRidgeRenderer(canvas: HTMLCanvasElement, { weeks }: { week
   const crest = (week: number, cam: number) => crestAt(shape.count > 1 ? week / (shape.count - 1) : 0, cam);
   const peakU = shape.count > 1 ? shape.peak / (shape.count - 1) : 0;
 
-  /** One sky pixel (gradient, sun glow, stars), dithered and packed. `flat` is the scheme's `flatSky`. */
-  function skyPixel(x: number, y: number, cam: number, palette: RidgePalette, skyRows: Float64Array, flat: Uint32Array) {
+  const discRadius = () => (sky.disc.phase === null ? SUN_R : MOON_R) * discScale(aspect);
+
+  /** One sky pixel (gradient, sun or moon and its glow, stars), dithered and packed. */
+  function skyPixel(x: number, y: number, cam: number) {
+    const { palette, disc } = sky;
     const { haze, sun } = palette;
     const ty = y / H;
-    const sunX = 0.7 - cam * 0.08;
-    const dy = ty - sunHeight(aspect);
-    const dx = (x / W - sunX) * aspect;
+    const radius = discRadius();
+    const reach = radius * REACH;
+    const dy = ty - discHeight(aspect, disc.climb, cam);
+    const dx = (x / W - (disc.x - cam * 0.08)) * aspect;
     // Outside this box the glow cannot reach; with no star possible either, the pixel is the bare gradient.
-    const glow = dx < SUN_REACH && dx > -SUN_REACH && dy < SUN_REACH && dy > -SUN_REACH;
+    const glow = dx < reach && dx > -reach && dy < reach && dy > -reach;
     if (!glow && !(palette.stars && ty < 0.35)) return flat[y * 8 + (x & 7)];
     let r = skyRows[y * 3];
     let g = skyRows[y * 3 + 1];
     let b = skyRows[y * 3 + 2];
+    let covered = false;
     if (glow) {
       const dist = Math.sqrt(dx * dx + dy * dy);
-      if (dist < SUN_R) {
-        const m = clamp01((dist / SUN_R) * 0.6);
-        r = sun[0] + (haze[0] - sun[0]) * m;
-        g = sun[1] + (haze[1] - sun[1]) * m;
-        b = sun[2] + (haze[2] - sun[2]) * m;
-      } else if (dist < SUN_REACH) {
-        const m = clamp01((1 - (dist - SUN_R) / (SUN_R * 1.4)) * 0.35);
+      if (dist < radius) {
+        covered = true;
+        // The sun deepens towards its rim. The moon shows its phase, its dark side barely lifted off the sky.
+        let m = clamp01((dist / radius) * 0.6);
+        let from: Rgb = sun;
+        if (disc.phase !== null) {
+          const mx = dx / radius;
+          const my = dy / radius;
+          if (moonLit(mx, my, disc.phase)) m = MARIA.some(([cx, cy, size]) => (mx - cx) ** 2 + (my - cy) ** 2 < size * size) ? 0.15 : 0;
+          else {
+            from = [r, g, b];
+            m = 0.3;
+          }
+        }
+        r = from[0] + (haze[0] - from[0]) * m;
+        g = from[1] + (haze[1] - from[1]) * m;
+        b = from[2] + (haze[2] - from[2]) * m;
+      } else if (dist < reach) {
+        const m = clamp01((1 - (dist - radius) / (radius * 1.4)) * 0.35);
         r += (haze[0] - r) * m;
         g += (haze[1] - g) * m;
         b += (haze[2] - b) * m;
       }
     }
-    if (palette.stars && ty < 0.35) {
+    if (palette.stars && ty < 0.35 && !(covered && disc.phase !== null)) {
       const h = Math.sin(x * 12.9898 + y * 78.233 + Math.floor(cam * W * 0.25) * 12.9898) * 43758.5;
       if (h - Math.floor(h) > 0.996) {
-        r += (255 - r) * 0.7;
-        g += (255 - g) * 0.7;
-        b += (255 - b) * 0.7;
+        r += (255 - r) * 0.7 * palette.stars;
+        g += (255 - g) * 0.7 * palette.stars;
+        b += (255 - b) * 0.7 * palette.stars;
       }
     }
     return pack(r, g, b, DITHER[((y & 7) << 3) + (x & 7)]);
@@ -175,11 +223,11 @@ export function createRidgeRenderer(canvas: HTMLCanvasElement, { weeks }: { week
   // The hover marker: a 5 x 5 pixel diamond centred on the first front-range row of its column,
   // a `sun` core ringed in the front range's own colour. Exact palette colours, never dithered, so it reads as one object.
   // Drawn into the frame after the ranges, never into the sky cache.
-  function drawMarker(u: number, alpha: number, cam: number, scheme: RidgeScheme) {
+  function drawMarker(u: number, alpha: number, cam: number) {
     const cx = Math.floor(yearX(u, cam) * W);
     if (alpha <= 0 || cx < 0 || cx >= W) return;
     const cy = Math.floor(tops[2 * W + cx] * H) + 1;
-    const { sun, layers } = PALETTES[scheme];
+    const { sun, layers } = sky.palette;
     for (let dy = -2; dy <= 2; dy++) {
       for (let dx = -2; dx <= 2; dx++) {
         const ring = Math.abs(dx) + Math.abs(dy);
@@ -188,18 +236,74 @@ export function createRidgeRenderer(canvas: HTMLCanvasElement, { weeks }: { week
         // Fading dissolves the marker pixel by pixel through the same Bayer matrix as the sky.
         if (ring > 2 || x < 0 || x >= W || y < 0 || y >= H || alpha <= BAYER[(y & 7) * 8 + (x & 7)] + 0.5) continue;
         const c = ring === 2 ? layers[2] : sun;
-        px[y * W + x] = 0xff000000 | (c[2] << 16) | (c[1] << 8) | c[0];
+        px[y * W + x] = opaque(c);
       }
     }
   }
 
-  function draw({ cam, t, scheme, marker }: RidgeFrame) {
+  const put = (x: number, y: number, c: Rgb) => {
+    if (x >= 0 && x < W && y >= 0 && y < H) px[y * W + x] = opaque(c);
+  };
+
+  /** Tent `i`'s left column and top row on the ground as laid for `cam`. */
+  function tentAt(i: number, cam: number) {
+    const { x, step } = pitches[i];
+    const foot = campGround((x + TENT_W / 2) / W, campTop ?? 1);
+    return { x: x - Math.round((cam - 2) * W), y: Math.floor(foot * H) + 1 + step - TENT_H };
+  }
+
+  // The camp: like the marker, exact colours over the finished frame. Only the firelight is dithered, into the ground around each fire.
+  function drawCamp(cam: number, t: number, active: number) {
+    const { layers, haze, sun } = sky.palette;
+    const dark = layers[2];
+    for (let i = 0; i < pitches.length; i++) {
+      const at = tentAt(i, cam);
+      if (at.x >= W || at.x + TENT_W + 1 + FIRE_W <= 0) continue;
+      const { colour, lit } = camp[i];
+      const fireX = at.x + TENT_W + 1;
+      const fireY = at.y + TENT_H - FIRE_H;
+      if (lit) {
+        const cx = fireX + 2;
+        const cy = fireY + 3;
+        for (let y = Math.max(0, cy - FIRELIGHT); y <= Math.min(H - 1, cy + FIRELIGHT); y++) {
+          for (let x = Math.max(0, cx - FIRELIGHT); x <= Math.min(W - 1, cx + FIRELIGHT); x++) {
+            // Light falls on the ground only, and wider than it is tall.
+            if (y / H <= tops[2 * W + x]) continue;
+            const near = 1 - Math.hypot(x - cx, (y - cy) * 1.8) / FIRELIGHT;
+            if (near * 1.1 > BAYER[((y & 7) << 3) + (x & 7)] + 0.5) put(x, y, mixRgb(dark, FLAME.r, 0.15 + near * 0.4));
+          }
+        }
+      }
+      const face = colour ? mixRgb(colour, haze, 0.35) : mixRgb(sun, haze, 0.4);
+      const tones: Record<string, Rgb> = {
+        l: face,
+        s: mixRgb(face, dark, 0.5),
+        d: lit ? FLAME.y : mixRgb(dark, [0, 0, 0], 0.3),
+        p: mixRgb(face, dark, 0.7),
+      };
+      if (i === active) {
+        TENT.forEach((row, y) => [...row].forEach((c, x) => {
+          if (c === ".") return;
+          put(at.x + x - 1, at.y + y, sun);
+          put(at.x + x + 1, at.y + y, sun);
+          put(at.x + x, at.y + y - 1, sun);
+        }));
+      }
+      TENT.forEach((row, y) => [...row].forEach((c, x) => c !== "." && put(at.x + x, at.y + y, tones[c])));
+      if (lit) {
+        // Fires step every fifth drift beat (a quarter second), each on its own frame.
+        const flame = FIRE[(Math.floor(t / 6) + i * 3) % FIRE.length];
+        flame.forEach((row, y) => [...row].forEach((c, x) => c !== "." && put(fireX + x, fireY + y, FLAME[c as keyof typeof FLAME])));
+      }
+    }
+  }
+
+  function draw({ cam, t, scheme, sky: nextSky = STILL_SKIES[scheme], span, tent = -1, marker }: RidgeFrame) {
     if (!img) return;
     lastT = t;
-    const palette = PALETTES[scheme];
-    const { layers, haze, bg } = palette;
-    const skyRows = sky[scheme];
-    const flat = flatSky[scheme];
+    if (nextSky !== sky) setSky(nextSky);
+    const { palette, disc } = sky;
+    const { layers, haze, sun, bg } = palette;
     // Locals: the closure's buffers and sizes change only on resize.
     const w = W;
     const h = H;
@@ -212,6 +316,10 @@ export function createRidgeRenderer(canvas: HTMLCanvasElement, { weeks }: { week
         const u = ridgeU(x / w, cam);
         const e = (blend[x] = ridgeBlend(u));
         curve[x] = e ? ridgeTop(shape.level(clamp01(u)), rise) : 0;
+        if (e || campTop === null) continue;
+        const c = campU(x / w, cam);
+        blend[x] = campBlend(c);
+        curve[x] = campGround(c, campTop);
       }
       curveCam = cam;
       curveRise = rise;
@@ -230,10 +338,10 @@ export function createRidgeRenderer(canvas: HTMLCanvasElement, { weeks }: { week
 
     // Three draws in a row with the same sky key (a slow pan), or two at the same camera (settled): cache the whole sky
     // and reuse it from then on. A camera that settles off the cached one caches again there, so drift copies the sky whole.
-    const key = `${scheme} ${Math.floor(cam * w * 0.25)}`;
+    const key = String(Math.floor(cam * w * 0.25));
     streak = key === prevKey ? streak + 1 : 0;
     if ((streak > 1 && key !== cacheKey) || (streak && cam === prevCam && cam !== cacheCam)) {
-      for (let y = 0, p = 0; y < h; y++) for (let x = 0; x < w; x++, p++) cache[p] = skyPixel(x, y, cam, palette, skyRows, flat);
+      for (let y = 0, p = 0; y < h; y++) for (let x = 0; x < w; x++, p++) cache[p] = skyPixel(x, y, cam);
       cacheKey = key;
       cacheCam = cam;
     }
@@ -247,13 +355,20 @@ export function createRidgeRenderer(canvas: HTMLCanvasElement, { weeks }: { week
     let boxLeft = w;
     let boxRight = -1;
     if (cached && cam !== cacheCam) {
-      const sh = sunHeight(aspect);
-      const reachX = SUN_REACH / aspect;
-      boxTop = Math.floor((sh - SUN_REACH) * h) - 1;
-      boxBottom = Math.ceil((sh + SUN_REACH) * h) + 1;
-      boxLeft = Math.floor((0.7 - Math.max(cam, cacheCam) * 0.08 - reachX) * w) - 1;
-      boxRight = Math.ceil((0.7 - Math.min(cam, cacheCam) * 0.08 + reachX) * w) + 1;
+      const now = discHeight(aspect, disc.climb, cam);
+      const then = discHeight(aspect, disc.climb, cacheCam);
+      const reach = discRadius() * REACH;
+      const reachX = reach / aspect;
+      boxTop = Math.floor((Math.min(now, then) - reach) * h) - 1;
+      boxBottom = Math.ceil((Math.max(now, then) + reach) * h) + 1;
+      boxLeft = Math.floor((disc.x - Math.max(cam, cacheCam) * 0.08 - reachX) * w) - 1;
+      boxRight = Math.ceil((disc.x - Math.min(cam, cacheCam) * 0.08 + reachX) * w) + 1;
     }
+
+    // Columns of the lit span on the front range (none without one).
+    const litFrom = span ? Math.floor(yearX(span.from, cam) * w) : 0;
+    const litTo = span ? Math.ceil(yearX(span.to, cam) * w) : -1;
+    const lit = span ? span.alpha * 0.75 : 0;
 
     for (let y = 0, p = 0; y < h; y++) {
       const ty = y / h;
@@ -270,19 +385,27 @@ export function createRidgeRenderer(canvas: HTMLCanvasElement, { weeks }: { week
         let j = 2;
         while (j >= 0 && ty <= top[j * w + x]) j--;
         if (j < 0) {
-          out[p] = cached && !(boxRow && x >= boxLeft && x <= boxRight) ? cache[p] : skyPixel(x, y, cam, palette, skyRows, flat);
+          out[p] = cached && !(boxRow && x >= boxLeft && x <= boxRight) ? cache[p] : skyPixel(x, y, cam);
           continue;
         }
         const k = (ty - top[j * w + x]) * 4;
         const a = clamp01(HAZE[j] * (1 - k));
         const l = layers[j];
-        const lr = l[0] + (haze[0] - l[0]) * a;
-        const lg = l[1] + (haze[1] - l[1]) * a;
-        const lb = l[2] + (haze[2] - l[2]) * a;
+        let lr = l[0] + (haze[0] - l[0]) * a;
+        let lg = l[1] + (haze[1] - l[1]) * a;
+        let lb = l[2] + (haze[2] - l[2]) * a;
+        if (j === 2 && x >= litFrom && x <= litTo) {
+          // Brightest at the crest, fading down the slope.
+          const m = lit * clamp01(1 - k * 1.1);
+          lr += (sun[0] - lr) * m;
+          lg += (sun[1] - lg) * m;
+          lb += (sun[2] - lb) * m;
+        }
         out[p] = pack(lr + (bg[0] - lr) * bgMix, lg + (bg[1] - lg) * bgMix, lb + (bg[2] - lb) * bgMix, DITHER[row + (x & 7)]);
       }
     }
-    if (marker) drawMarker(marker.u, marker.alpha, cam, scheme);
+    if (campTop !== null) drawCamp(cam, t, tent);
+    if (marker) drawMarker(marker.u, marker.alpha, cam);
     ctx!.putImageData(img, 0, 0);
   }
 
@@ -297,6 +420,17 @@ export function createRidgeRenderer(canvas: HTMLCanvasElement, { weeks }: { week
       const x = yearX(peakU, 1);
       rise = riseForSummitBelow(shape, minY, peakU, rough(2, x, 1, lastT), ridgeBlend(peakU));
     },
+    setCamp: (tents, top) => {
+      camp = tents;
+      campTop = top;
+      pitches = pitchCamp(camp.length, W);
+      curveCam = NaN;
+    },
+    tents: (cam: number) =>
+      campTop === null ? [] : pitches.map((_, i) => {
+        const { x, y } = tentAt(i, cam);
+        return { x: x / W, y: y / H, w: (TENT_W + 1 + FIRE_W) / W, h: TENT_H / H };
+      }),
     frontRow: (fx: number) => {
       const c = Math.floor(fx * W);
       // draw() paints the front range where y / H > top: from the row after the top's.

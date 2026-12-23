@@ -92,6 +92,17 @@ export function monthTotals(data: GithubData): MonthTotal[] {
   return months;
 }
 
+/** Where `month` sits in the calendar: its first and last day, and its busiest, as indexes into `calendar.days`. */
+export function monthDays(months: readonly MonthTotal[], key: string): { first: number; last: number; busiest: number } | null {
+  let first = 0;
+  for (const month of months) {
+    const { days } = month;
+    if (month.key === key) return { first, last: first + days.length - 1, busiest: first + days.indexOf(Math.max(...days)) };
+    first += days.length;
+  }
+  return null;
+}
+
 export function currentMonth(data: GithubData): { label: string; total: number; dayCount: number } {
   const month = monthTotals(data).at(-1);
   if (!month) return { label: "", total: 0, dayCount: 0 };

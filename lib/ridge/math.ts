@@ -33,7 +33,8 @@ export interface RidgePalette {
   sun: Rgb;
   /** What the ranges fade into at the foot of the screen. */
   bg: Rgb;
-  stars: boolean;
+  /** How strongly the stars show, 0..1. */
+  stars: number;
 }
 
 /** Dusk (dark scheme): the prototype's colours. */
@@ -49,7 +50,7 @@ export const DUSK: RidgePalette = {
   haze: hexToRgb("#8a3a80"),
   sun: hexToRgb("#e59ad0"),
   bg: hexToRgb("#090122"),
-  stars: true,
+  stars: 1,
 };
 
 /** Dawn (light scheme): the same scene in the morning. Lavender to peach sky, lilac ranges deepening to a dusty plum front, valley mist. */
@@ -65,7 +66,7 @@ export const DAWN: RidgePalette = {
   haze: hexToRgb("#f1bcb8"),
   sun: hexToRgb("#fff0c8"),
   bg: hexToRgb("#eadcea"),
-  stars: false,
+  stars: 0,
 };
 
 export const PALETTES: Record<RidgeScheme, RidgePalette> = { dark: DUSK, light: DAWN };
@@ -88,6 +89,18 @@ export function skyAt(ty: number, out: Float64Array | number[], offset = 0, stop
 
 /** Sun centre height (viewport fraction). Portrait screens set it lower, mostly behind the far range, so it never sits under the copy. */
 export const sunHeight = (aspect: number) => 0.44 + 0.4 * Math.max(0, 1 - aspect);
+
+/**
+ * The sun or moon's centre height on its arc: `climb` 0 rests at `sunHeight`, -1 is behind the ranges, 1 is its highest.
+ * Contact's title and links reach across the sky, so the disc sinks back to rest on the way there.
+ */
+export function discHeight(aspect: number, climb: number, cam: number) {
+  const lift = climb < 0 ? climb * 0.2 : climb * 0.29 * (1 - clamp01(cam - 2));
+  return sunHeight(aspect) - lift;
+}
+
+/** The disc's size against its landscape size: smaller on phones, to fit between the copy and the summit label. */
+export const discScale = (aspect: number) => Math.min(1, Math.max(0.66, aspect / 0.75));
 
 /** Layered sines: the procedural ridge line. */
 export function noise(x: number) {

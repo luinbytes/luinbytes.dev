@@ -201,6 +201,9 @@
   .projects .title { font-size: clamp(64px, 9vw, 132px); }
 }
 
+/* Without room for the camp, or on phones where the list needs the height, its legend goes. */
+.home:not([data-camp="true"]) .campHint { display: none; }
+
 .list {
   max-height: min(56vh, 520px);
   margin: 0;
@@ -345,6 +348,7 @@
     --pb: calc(env(safe-area-inset-bottom, 0px) + 72px);
   }
   .list { max-height: 46vh; }
+  .campHint { display: none; }
   .wp { justify-content: center; min-width: 44px; }
   .wp span { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); white-space: nowrap; }
 }
