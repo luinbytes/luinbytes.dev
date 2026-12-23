@@ -1,3 +1,4 @@
+import datetime
 import http.client
 import json
 import os
@@ -54,6 +55,12 @@ def fulfill_github(route, repos=None, status=200, headers=None, body=None) -> No
 def stub_github_api(page: Page) -> None:
     """Browser tests never reach the real GitHub API: by default it answers with the committed snapshot."""
     page.route(GITHUB_API, lambda route: fulfill_github(route))
+
+
+def pin_sky(page: Page, scheme: str) -> None:
+    """Holds today's clock where the sky is exactly Dusk or Dawn; timers and animation still run."""
+    page.clock.set_fixed_time(datetime.datetime.combine(
+        datetime.date.today(), datetime.time(18, 30) if scheme == "dark" else datetime.time(6, 15)))
 
 
 def test_port() -> int:
@@ -175,6 +182,7 @@ class ProductionTests(unittest.TestCase):
         page = self.browser.new_page(**options)
         self.addCleanup(page.close)
         stub_github_api(page)
+        pin_sky(page, options.get("color_scheme", "light"))
         return page
 
     def goto_home(self, page: Page, fragment: str = "") -> None:

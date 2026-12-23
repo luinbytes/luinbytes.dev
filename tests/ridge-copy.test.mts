@@ -2,7 +2,7 @@ import assert from "node:assert/strict";
 import test from "node:test";
 
 import type { GithubData } from "@/lib/github-data";
-import { boxesOverlap, createWheelGesture, ridgeHeadline, shortDate, stopFromHash, stopHash, weekLabel, wheelPixels } from "../components/ridge/ridge-copy.ts";
+import { boxesOverlap, createWheelGesture, pushedThisWeek, ridgeHeadline, shortDate, stopFromHash, stopHash, weekLabel, wheelPixels } from "../components/ridge/ridge-copy.ts";
 
 const data = (start: string, days: number[]) => ({ calendar: { start, days } }) as GithubData;
 
@@ -70,4 +70,11 @@ test("boxesOverlap needs shared area, not a shared edge", () => {
   assert.equal(boxesOverlap(label, { x: 180, y: 50, w: 10, h: 10 }), false); // touches the right edge
   assert.equal(boxesOverlap(label, { x: 100, y: 90, w: 80, h: 10 }), false); // touches the bottom edge
   assert.equal(boxesOverlap(label, { x: 0, y: 0, w: 99, h: 49 }), false);
+});
+
+test("a campfire burns for seven days after a push", () => {
+  const now = new Date("2026-12-23T12:00:00Z");
+  assert.equal(pushedThisWeek("2026-12-23T11:00:00Z", now), true);
+  assert.equal(pushedThisWeek("2026-12-16T12:00:01Z", now), true);
+  assert.equal(pushedThisWeek("2026-12-16T12:00:00Z", now), false);
 });

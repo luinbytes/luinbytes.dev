@@ -2,8 +2,9 @@ import { Fragment, useCallback, useEffect, useLayoutEffect, useMemo, useRef, use
 
 import { CommandPalette } from "@/components/command-palette";
 import { useKeyboardHints } from "@/components/use-keyboard-hints";
-import { busiestDay, longestStreak, relativeDay, weeklyTotals, type GithubData } from "@/lib/github-data";
-import { createRidgeRenderer, type RidgeRenderer } from "@/lib/ridge";
+import { busiestDay, longestStreak, monthDays, monthTotals, relativeDay, weeklyTotals, type GithubData } from "@/lib/github-data";
+import { languageColors } from "@/lib/language-colors";
+import { PIXEL, TENT_H, createRidgeRenderer, createSkyClock, hexToRgb, type RidgeRenderer } from "@/lib/ridge";
 import { easeTowards, smoothDamp } from "@/lib/ridge/math";
 import { startLiveRepos } from "./live-repos";
 import {
@@ -11,6 +12,7 @@ import {
   boxesOverlap,
   createWheelGesture,
   number,
+  pushedThisWeek,
   ridgeHeadline,
   shortDate,
   stopFromHash,
@@ -46,6 +48,8 @@ const READOUT_FADE = 0.4;
 /** Milliseconds: the marker's glide between weeks (critically damped) and the readout's fade time constant. */
 const MARKER_GLIDE = 100;
 const READOUT_TAU = 50;
+
+type Month = { key: string; label: string; total: number; week: number; from: number; to: number };
 
 type Anim = {
   cam: number;
@@ -94,6 +98,11 @@ export function RidgeHome({ data }: { data: GithubData }) {
   const [week, setWeek] = useState(peakWeek);
   const weekRef = useRef(peakWeek);
   const showWeekRef = useRef<(wi: number) => void>(() => {});
+  // The month picked in the palette, lit on the range until Activity is left or a week is picked.
+  const [month, setMonth] = useState<Month | null>(null);
+  const monthRef = useRef<Month | null>(null);
+  const showMonthRef = useRef<(month: Month | null) => void>(() => {});
+  const refreshCampRef = useRef<() => void>(() => {});
 
   const homeRef = useRef<HTMLDivElement>(null);
   const canvasRef = useRef<HTMLCanvasElement>(null);
@@ -101,13 +110,18 @@ export function RidgeHome({ data }: { data: GithubData }) {
   const headingRefs = useRef<(HTMLHeadingElement | null)[]>([]);
   const repoRefs = useRef(new Map<string, HTMLButtonElement>());
   const markRef = useRef<HTMLAnchorElement>(null);
+  const graphRef = useRef<HTMLDivElement>(null);
+  const navRef = useRef<HTMLElement>(null);
+  const listRef = useRef<HTMLUListElement>(null);
   const summitRef = useRef<HTMLDivElement>(null);
   const tipRef = useRef<HTMLDivElement>(null);
   const paletteOpenRef = useRef(false);
+  const openRepoRef = useRef<string | null>(null);
   const kickRef = useRef<() => void>(() => {});
   const anim = useRef<Anim>({ cam: 0, target: 0, t: 0, last: 0, tick: 0, raf: 0, reduce: false, light: false, focusNext: null });
 
   paletteOpenRef.current = paletteOpen;
+  openRepoRef.current = openRepo;
 
   const go = useCallback((next: number, push = true) => {
     const i = toStop(next);
@@ -124,6 +138,24 @@ export function RidgeHome({ data }: { data: GithubData }) {
     anim.current.focusNext = () => repoRefs.current.get(name);
     go(2);
   }, [go]);
+
+  const openMonth = useCallback((key: string) => {
+    const months = monthTotals(data);
+    const picked = months.find((m) => m.key === key);
+    const days = monthDays(months, key);
+    if (!picked || !days) return;
+    // A week's point on the range stands for its middle day.
+    const at = (day: number) => clamp01((day / 7 - 0.5) / Math.max(1, weeks.length - 1));
+    const week = Math.floor(days.busiest / 7);
+    weekRef.current = week;
+    setWeek(week);
+    showMonthRef.current({ key, label: picked.label, total: picked.total, week, from: at(days.first), to: at(days.last + 1) });
+    anim.current.focusNext = () => graphRef.current;
+    go(1);
+  }, [data, go, weeks]);
+
+  // The camp mirrors the repo list, and the open repo's tent is outlined.
+  useEffect(() => refreshCampRef.current(), [repos, openRepo]);
 
   useEffect(() => startLiveRepos(data.login, (live) => {
     setReposSource("live");
@@ -166,6 +198,7 @@ export function RidgeHome({ data }: { data: GithubData }) {
     } catch {
       renderer = null; // No 2D canvas: the page still works over the plain background.
     }
+    const skyNow = createSkyClock();
     const stops = stopRefs.current;
     // Summit label size and leader length, measured on resize so place() never forces layout.
     let label = { w: 0, h: 0, leader: 0, flip: false };
@@ -212,6 +245,42 @@ export function RidgeHome({ data }: { data: GithubData }) {
       renderer.fitSummitBelow(peak / vh);
     };
 
+    // The camp stands between the repo list and the waypoints. Where they leave no room for a tent, or the stop scrolls
+    // and the list would slide over it, there is none.
+    const fitCamp = () => {
+      const list = listRef.current;
+      const nav = navRef.current;
+      const projects = stops[2];
+      if (!renderer || !list || !nav || !projects) return;
+      const today = new Date();
+      const tents = reposRef.current.map(({ language, pushedAt }) => {
+        const colour = languageColors.get(language ?? "");
+        return { colour: colour ? hexToRgb(colour) : null, lit: pushedThisWeek(pushedAt, today) };
+      });
+      // The row's foot can stand a few pixels down the slope, so leave the same again below the ground line.
+      const rowHeight = TENT_H * PIXEL;
+      const highest = list.getBoundingClientRect().bottom + rowHeight + 12;
+      const lowest = nav.getBoundingClientRect().top - rowHeight - 8;
+      const pitched = highest <= lowest && projects.scrollHeight <= projects.clientHeight;
+      renderer.setCamp(tents, pitched ? Math.min(lowest, Math.max(highest, vh * 0.78)) / vh : null);
+      home.dataset.camp = String(pitched);
+    };
+    let tent = -1; // under the pointer
+    const tentUnder = (x: number, y: number) => {
+      if (!renderer || a.target !== 2 || Math.abs(a.cam - 2) > 0.01) return -1;
+      const reach = 6; // CSS pixels of slack around the sprite
+      return renderer.tents(a.cam).findIndex((b) =>
+        x >= b.x * vw - reach && x <= (b.x + b.w) * vw + reach && y >= b.y * vh - reach && y <= (b.y + b.h) * vh + reach);
+    };
+    const pointAtTent = (i: number) => {
+      if (tent === i) return;
+      tent = i;
+      home.style.cursor = i < 0 ? "" : "pointer";
+      const repo = reposRef.current[i];
+      if (repo) setTip(repo.name, `Pushed ${relativeDay(repo.pushedAt, new Date())}`);
+      kick();
+    };
+
     // The hovered (or tapped, or explorer-picked) week. Its marker glides along the ridge in year position `u`,
     // and the readout is placed from the marker every frame, so both ride the camera with the range.
     const tip = tipRef.current;
@@ -221,6 +290,12 @@ export function RidgeHome({ data }: { data: GithubData }) {
     let tipBox: { x: number; y: number; w: number; h: number; alpha: number } | null = null;
     // A week picked (by keyboard) while the camera is still on its way to Activity; shown once it arrives.
     let pending = -1;
+    const setTip = (title: string, detail: string) => {
+      if (!tip) return;
+      tip.children[0].textContent = title;
+      tip.children[1].textContent = detail;
+      tipSize = { w: tip.offsetWidth, h: tip.offsetHeight };
+    };
     const weekU = (wi: number) => (weeks.length > 1 ? wi / (weeks.length - 1) : 0);
     const hoverAlpha = () => (hover.week < 0 ? 0 : hover.vis * clamp01(1 - Math.abs(a.cam - 1) / READOUT_FADE));
     const hoverMoving = () => hover.week >= 0 && (hover.u !== weekU(hover.week) || hover.vis !== (hover.on ? 1 : 0));
@@ -228,7 +303,9 @@ export function RidgeHome({ data }: { data: GithubData }) {
       if (a.target !== 1) {
         hover.on = false;
         pending = -1;
+        if (monthRef.current && Math.abs(a.cam - 1) >= READOUT_FADE) dropMonth();
       }
+      if (monthRef.current && !hover.on && nearActivity()) selectMonth(monthRef.current);
       if (pending >= 0 && nearActivity()) {
         selectWeek(pending);
         pending = -1;
@@ -249,6 +326,14 @@ export function RidgeHome({ data }: { data: GithubData }) {
     };
     const placeTip = () => {
       if (!tip) return;
+      if (a.target !== 2) pointAtTent(-1);
+      const box = tent < 0 ? undefined : renderer?.tents(a.cam)[tent];
+      if (box) {
+        tipBox = null;
+        write(tip, "opacity", "1");
+        write(tip, "transform", `translate(${Math.max(8, Math.min(vw - tipSize.w - 8, box.x * vw))}px, ${box.y * vh - tipSize.h - 10}px)`);
+        return;
+      }
       const alpha = hoverAlpha();
       write(tip, "opacity", String(alpha));
       tipBox = null;
@@ -305,7 +390,17 @@ export function RidgeHome({ data }: { data: GithubData }) {
     };
     const paint = () => {
       const alpha = hoverAlpha();
-      renderer?.draw({ cam: a.cam, t: a.t, scheme: a.light ? "light" : "dark", marker: alpha ? { u: hover.u, alpha } : null });
+      const scheme = a.light ? "light" : "dark";
+      const lit = monthRef.current;
+      renderer?.draw({
+        cam: a.cam,
+        t: a.t,
+        scheme,
+        sky: skyNow(scheme),
+        span: lit && { from: lit.from, to: lit.to, alpha: clamp01(1 - Math.abs(a.cam - 1) / READOUT_FADE) },
+        tent: tent < 0 ? reposRef.current.findIndex(({ name }) => name === openRepoRef.current) : tent,
+        marker: alpha ? { u: hover.u, alpha } : null,
+      });
     };
     const draw = () => {
       if (onScreen) paint();
@@ -348,9 +443,17 @@ export function RidgeHome({ data }: { data: GithubData }) {
       if (!live || !vw || !vh) return;
       renderer?.resize(vw, vh);
       fitSummit();
+      fitCamp();
       // Resizing clears the canvas; the visibility observer reports a task later, so repaint now.
       paint();
       place();
+    };
+    refreshCampRef.current = () => {
+      if (!live) return;
+      tent = -1;
+      home.style.cursor = "";
+      fitCamp();
+      kick();
     };
     // The canvas fills the viewport once the page is live, so its box is the viewport size (it is 0 while hidden).
     const sized = new ResizeObserver(([entry]) => {
@@ -444,11 +547,19 @@ export function RidgeHome({ data }: { data: GithubData }) {
     }
     function selectWeek(wi: number) {
       if (!tip) return;
-      if (hover.week !== wi) {
-        tip.children[0].textContent = `Week of ${weekLabel(data.calendar.start, wi)}`;
-        tip.children[1].textContent = contributions(weeks[wi]);
-        tipSize = { w: tip.offsetWidth, h: tip.offsetHeight };
-      }
+      setTip(`Week of ${weekLabel(data.calendar.start, wi)}`, contributions(weeks[wi]));
+      moveMarker(wi);
+    }
+    // The month's readout stands on its busiest week.
+    function selectMonth(picked: Month) {
+      setTip(picked.label, contributions(picked.total));
+      moveMarker(picked.week);
+    }
+    function dropMonth() {
+      monthRef.current = null;
+      setMonth(null);
+    }
+    function moveMarker(wi: number) {
       // A marker that was hidden appears on its week; a showing one glides there along the ridge,
       // dropping any speed it still carries towards a week on the other side.
       if (hover.week < 0 || hover.vis === 0) [hover.u, hover.v] = [weekU(wi), 0];
@@ -469,14 +580,31 @@ export function RidgeHome({ data }: { data: GithubData }) {
     };
     const hideWeek = () => {
       if (!hover.on) return;
+      // A lit month takes its readout back when the pointer leaves the week it was naming.
+      if (monthRef.current) {
+        selectMonth(monthRef.current);
+        kick();
+        return;
+      }
       hover.on = false;
       kick();
     };
-    showWeekRef.current = showWeek;
+    showWeekRef.current = (wi) => {
+      dropMonth();
+      hover.on = false; // The same week can be on show under the month's name.
+      showWeek(wi);
+    };
+    showMonthRef.current = (picked) => {
+      monthRef.current = picked;
+      setMonth(picked);
+      hover.on = false;
+      kick();
+    };
     const onPointer = (e: PointerEvent) => {
       if (!tip || !renderer) return;
       // Touch has no hover: a tap names its week, and swipes are left to navigation.
       if (e.pointerType === "touch" && e.type === "pointermove") return;
+      if (e.pointerType !== "touch") pointAtTent((e.target as Element | null)?.closest?.("a, button, ul, header, nav, dialog") ? -1 : tentUnder(e.clientX, e.clientY));
       if (!nearActivity()) return hideWeek();
       if ((e.target as Element | null)?.closest?.("a, button, h2, p, dl, header, nav, dialog")) return hideWeek();
       const u = renderer.ridgeU(e.clientX / vw, a.cam);
@@ -485,8 +613,16 @@ export function RidgeHome({ data }: { data: GithubData }) {
       if (e.type === "pointerdown") {
         weekRef.current = wi;
         setWeek(wi);
+        return showWeekRef.current(wi);
       }
       showWeek(wi);
+    };
+
+    // A tent opens its repo in the list, which is also how the keyboard and screen readers reach it.
+    const onClick = (e: globalThis.MouseEvent) => {
+      if ((e.target as Element | null)?.closest?.("a, button, ul, header, nav, dialog")) return;
+      const repo = reposRef.current[tentUnder(e.clientX, e.clientY)];
+      if (repo) openRepoByName(repo.name);
     };
 
     const onVisibility = () => {
@@ -518,12 +654,16 @@ export function RidgeHome({ data }: { data: GithubData }) {
     window.addEventListener("touchend", onTouchEnd, { passive: true });
     window.addEventListener("pointermove", onPointer, { passive: true });
     window.addEventListener("pointerdown", onPointer, { passive: true });
+    window.addEventListener("click", onClick);
+    // With the drift off nothing else redraws, so the sky keeps time here.
+    const minute = window.setInterval(kick, 60_000);
     document.addEventListener("visibilitychange", onVisibility);
     return () => {
       live = false;
       cancelAnimationFrame(a.raf);
       a.raf = 0;
       kickRef.current = () => {};
+      refreshCampRef.current = () => {};
       sized.disconnect();
       seen.disconnect();
       window.removeEventListener("hashchange", fromHash);
@@ -534,9 +674,11 @@ export function RidgeHome({ data }: { data: GithubData }) {
       window.removeEventListener("touchend", onTouchEnd);
       window.removeEventListener("pointermove", onPointer);
       window.removeEventListener("pointerdown", onPointer);
+      window.removeEventListener("click", onClick);
+      window.clearInterval(minute);
       document.removeEventListener("visibilitychange", onVisibility);
     };
-  }, [data.calendar.start, go, setPaletteOpen, weeks]);
+  }, [data.calendar.start, go, openRepoByName, setPaletteOpen, weeks]);
 
   // Media preferences feed the loop without restarting it.
   useEffect(() => {
@@ -616,6 +758,7 @@ export function RidgeHome({ data }: { data: GithubData }) {
           </dl>
           {/* The range as a keyboard control: arrow keys step through the weeks and name each one. */}
           {ready && <div
+            ref={graphRef}
             className={styles.graph}
             role="slider"
             tabIndex={0}
@@ -623,11 +766,11 @@ export function RidgeHome({ data }: { data: GithubData }) {
             aria-valuemin={1}
             aria-valuemax={weeks.length}
             aria-valuenow={week + 1}
-            aria-valuetext={`Week of ${weekLabel(data.calendar.start, week)}: ${contributions(weeks[week] ?? 0)}${week === peakWeek ? ", busiest week" : ""}`}
+            aria-valuetext={month ? `${month.label}: ${contributions(month.total)}` : `Week of ${weekLabel(data.calendar.start, week)}: ${contributions(weeks[week] ?? 0)}${week === peakWeek ? ", busiest week" : ""}`}
             data-graph=""
             data-needs-js=""
             onKeyDown={onWeekKey}
-            onFocus={(e) => { if (e.currentTarget.matches(":focus-visible")) showWeekRef.current(weekRef.current); }}
+            onFocus={(e) => { if (!monthRef.current && e.currentTarget.matches(":focus-visible")) showWeekRef.current(weekRef.current); }}
           />}
         </section>
 
@@ -636,8 +779,9 @@ export function RidgeHome({ data }: { data: GithubData }) {
             <div>
               <h2 ref={headingRef(2)} className={`${styles.big} ${styles.title}`} tabIndex={-1}>{legacyAnchor(2)}{STOPS[2].title}</h2>
               <p className={`${styles.px} ${styles.sub}`}>Repos by most recent push.{ready && " Open one to read more."}</p>
+              {ready && <p className={`${styles.px} ${styles.sub} ${styles.campHint}`}>Every tent is a repo. A lit fire means a push this week.</p>}
             </div>
-            <ul className={`${styles.glass} ${styles.list}`} data-scroll="" data-repos={reposSource}>
+            <ul ref={listRef} className={`${styles.glass} ${styles.list}`} data-scroll="" data-repos={reposSource}>
               {repos.map((repo) => {
                 const open = openRepo === repo.name;
                 const panel = `repo-${repo.name}`;
@@ -699,7 +843,7 @@ export function RidgeHome({ data }: { data: GithubData }) {
         <div />
       </div>
 
-      <nav className={`${styles.way} ${styles.gut}`} aria-label="Sections">
+      <nav ref={navRef} className={`${styles.way} ${styles.gut}`} aria-label="Sections">
         {STOPS.map(({ index, id, title }) => (
           <Fragment key={id}>
             {index > 0 && <span className={styles.track} aria-hidden="true" />}
@@ -711,7 +855,7 @@ export function RidgeHome({ data }: { data: GithubData }) {
         ))}
       </nav>
 
-      <CommandPalette open={paletteOpen} initialQuery={paletteQuery ?? ""} onOpenChange={setPaletteOpen} data={liveData} onGoStop={go} onOpenRepo={openRepoByName} />
+      <CommandPalette open={paletteOpen} initialQuery={paletteQuery ?? ""} onOpenChange={setPaletteOpen} data={liveData} onGoStop={go} onOpenRepo={openRepoByName} onOpenMonth={openMonth} />
     </div>
   );
 }

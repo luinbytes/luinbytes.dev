@@ -2,6 +2,7 @@ import { CalendarDays, Search, X } from "lucide-react";
 import { useId, useLayoutEffect, useMemo, useRef, useState, type KeyboardEvent } from "react";
 
 import { monthTotals, relativeDay, type GithubData } from "@/lib/github-data";
+import { languageColors } from "@/lib/language-colors";
 import { buildPaletteItems, searchPalette, type PaletteItem } from "@/lib/palette-search";
 import { STOPS, type StopIndex } from "./ridge/ridge-copy";
 import { useKeyboardHints } from "./use-keyboard-hints";
@@ -13,16 +14,11 @@ type PaletteDialogProps = {
   data: GithubData;
   onGoStop(index: StopIndex): void;
   onOpenRepo(name: string): void;
+  onOpenMonth(key: string): void;
 };
 
 const groupLabels = { stop: "Sections", repo: "Projects", month: "Months" };
 const number = new Intl.NumberFormat("en-GB");
-const languageColors = new Map([
-  ["Shell", "#89e051"], ["C++", "#f34b7d"], ["QML", "#44a51c"],
-  ["JavaScript", "#f1e05a"], ["TypeScript", "#3178c6"], ["Rust", "#dea584"],
-  ["Kotlin", "#a97bff"], ["Python", "#3572a5"], ["Go", "#00add8"],
-  ["C", "#8a8a8a"], ["C#", "#178600"],
-]);
 
 // Titles are unique within a kind, so this names an item across a data swap (the live repo list).
 const itemKey = (item: PaletteItem) => `${item.kind}:${item.title}`;
@@ -85,7 +81,7 @@ function Preview({ item, showKeys }: { item: PaletteItem; showKeys: boolean }) {
   }
 }
 
-export function PaletteDialog({ initialQuery, onOpenChange, data, onGoStop, onOpenRepo }: PaletteDialogProps) {
+export function PaletteDialog({ initialQuery, onOpenChange, data, onGoStop, onOpenRepo, onOpenMonth }: PaletteDialogProps) {
   const shortcut = useKeyboardHints();
   const dialogRef = useRef<HTMLDialogElement>(null);
   const inputRef = useRef<HTMLInputElement>(null);
@@ -128,7 +124,7 @@ export function PaletteDialog({ initialQuery, onOpenChange, data, onGoStop, onOp
     switch (item.kind) {
       case "stop": onGoStop(item.index); break;
       case "repo": onOpenRepo(item.repo.name); break;
-      case "month": onGoStop(1); break;
+      case "month": onOpenMonth(item.month.key); break;
     }
     close();
   }

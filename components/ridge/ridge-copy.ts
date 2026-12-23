@@ -84,3 +84,8 @@ export function createWheelGesture({ threshold = 60, gap = 220 } = {}) {
  */
 export const wheelPixels = (delta: number, deltaMode: number, pageHeight: number) =>
   deltaMode === 1 ? delta * 24 : deltaMode === 2 ? delta * pageHeight : delta;
+
+const WEEK_MS = 7 * 86_400_000;
+
+/** A repo pushed within the last seven days keeps its campfire lit. */
+export const pushedThisWeek = (pushedAt: string, now: Date) => now.getTime() - new Date(pushedAt).getTime() < WEEK_MS;
