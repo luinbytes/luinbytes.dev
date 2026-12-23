@@ -7,6 +7,7 @@ import {
   createRidgeShape,
   discHeight,
   discScale,
+  discX,
   frontTop,
   noise,
   riseForSummitBelow,
@@ -175,7 +176,7 @@ export function createRidgeRenderer(canvas: HTMLCanvasElement, { weeks }: { week
     const radius = discRadius();
     const reach = radius * REACH;
     const dy = ty - discHeight(aspect, disc.climb, cam);
-    const dx = (x / W - (disc.x - cam * 0.08)) * aspect;
+    const dx = (x / W - discX(aspect, disc.x, cam)) * aspect;
     // Outside this box the glow cannot reach; with no star possible either, the pixel is the bare gradient.
     const glow = dx < reach && dx > -reach && dy < reach && dy > -reach;
     if (!glow && !(palette.stars && ty < 0.35)) return flat[y * 8 + (x & 7)];
@@ -359,10 +360,12 @@ export function createRidgeRenderer(canvas: HTMLCanvasElement, { weeks }: { week
       const then = discHeight(aspect, disc.climb, cacheCam);
       const reach = discRadius() * REACH;
       const reachX = reach / aspect;
+      const nowX = discX(aspect, disc.x, cam);
+      const thenX = discX(aspect, disc.x, cacheCam);
       boxTop = Math.floor((Math.min(now, then) - reach) * h) - 1;
       boxBottom = Math.ceil((Math.max(now, then) + reach) * h) + 1;
-      boxLeft = Math.floor((disc.x - Math.max(cam, cacheCam) * 0.08 - reachX) * w) - 1;
-      boxRight = Math.ceil((disc.x - Math.min(cam, cacheCam) * 0.08 + reachX) * w) + 1;
+      boxLeft = Math.floor((Math.min(nowX, thenX) - reachX) * w) - 1;
+      boxRight = Math.ceil((Math.max(nowX, thenX) + reachX) * w) + 1;
     }
 
     // Columns of the lit span on the front range (none without one).

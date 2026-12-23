@@ -1457,6 +1457,28 @@ class RidgeFixesTests(unittest.TestCase):
                 self.goto_home(page, "#projects")
                 expect(page.locator("[data-home]")).to_have_attribute("data-camp", camp)
 
+    def test_the_scene_stays_live_when_visibility_changes_arrive_together(self) -> None:
+        page = self.new_page(viewport={"width": 498, "height": 898}, color_scheme="dark", reduced_motion="reduce")
+        # A busy phone reports the canvas hidden (before mount) and shown in one batch. Hold the reports until it shows.
+        page.add_init_script("""(() => {
+          const Native = IntersectionObserver;
+          window.IntersectionObserver = class extends Native {
+            constructor(callback, options) {
+              const held = [];
+              super((entries, observer) => {
+                if (!held.length && entries[0].isIntersecting) held.push({ isIntersecting: false });
+                held.push(...entries);
+                if (held.at(-1).isIntersecting) callback(held.splice(0), observer);
+              }, options);
+            }
+          };
+        })()""")
+        self.goto_home(page, "#projects")
+        projects = page.evaluate(READ_CANVAS)
+        self.walk(page, 1)
+        page.evaluate(NEXT_FRAME)
+        self.assertNotEqual(page.evaluate(READ_CANVAS), projects)
+
     def test_the_sky_follows_the_clock_without_animation(self) -> None:
         page = self.new_page(viewport={"width": 1440, "height": 900}, color_scheme="dark", reduced_motion="reduce")
         page.clock.install(time=datetime.combine(date.today(), time(12, 0)))
