@@ -463,8 +463,9 @@ export function RidgeHome({ data }: { data: GithubData }) {
       vh = height;
       resize();
     });
-    const seen = new IntersectionObserver(([entry]) => {
-      onScreen = entry.isIntersecting;
+    // A busy page reports hidden (before mount) and shown in one batch: only the last entry is current.
+    const seen = new IntersectionObserver((entries) => {
+      onScreen = entries[entries.length - 1].isIntersecting;
       if (!onScreen) return;
       a.last = 0;
       draw();

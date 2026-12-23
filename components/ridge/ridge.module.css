@@ -263,6 +263,8 @@
   font-size: 14px;
   opacity: 0;
   pointer-events: none;
+  /* Dusk: the sun and moon can pass behind the label, as they do Contact's links. */
+  text-shadow: 0 0 2px var(--bg), 0 0 12px var(--bg), 0 0 24px var(--bg);
   transition: opacity .3s;
 }
 .summit::after {
@@ -429,7 +431,7 @@
   }
   .stats { margin-left: -16px; padding: 4px 16px; border-radius: 12px; }
   .stats div:last-child, .stats div:nth-last-child(2) { border-bottom: 0; }
-  .links li { text-shadow: none; }
+  .links li, .summit { text-shadow: none; }
   .links span, .wp span, .period { padding: 0 6px; }
   .period { margin-left: -6px; }
   .wp i { border-color: var(--ink); }

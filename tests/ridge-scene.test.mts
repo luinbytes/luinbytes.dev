@@ -74,10 +74,10 @@ test("the lit side waxes from the right, fills, and wanes to the left", () => {
 test("a panning camera redraws the moving sun over the cached sky as a fresh render would", () => {
   for (const [width, height] of [[1024, 640], [400, 800]]) {
     const sky = skyAtTime(at(12, 30), "dark");
-    const cached = scene(width, height);
-    for (let i = 0; i < 4; i++) cached.draw({ cam: 2.5, t: 0, scheme: "dark", sky });
-    for (const cam of [2.501, 2.5012, 2.502]) {
-      assert.deepEqual(cached.draw({ cam, t: 0, scheme: "dark", sky }), scene(width, height).draw({ cam, t: 0, scheme: "dark", sky }));
+    for (const start of [0.5, 2.5]) {
+      const cached = scene(width, height);
+      for (let i = 0; i < 4; i++) cached.draw({ cam: start, t: 0, scheme: "dark", sky });
+      for (const cam of [start + 0.001, start + 0.0012, start + 0.002]) assert.deepEqual(cached.draw({ cam, t: 0, scheme: "dark", sky }), scene(width, height).draw({ cam, t: 0, scheme: "dark", sky }));
     }
   }
 });
