@@ -99,6 +99,9 @@ export function discHeight(aspect: number, climb: number, cam: number) {
   return sunHeight(aspect) - lift;
 }
 
+/** The disc's screen fraction across: it trails the camera. Portrait screens swing it left at Activity, where the summit label takes the right. */
+export const discX = (aspect: number, x: number, cam: number) => x - cam * 0.08 - (aspect < 1 ? 0.4 * clamp01(1 - Math.abs(cam - 1)) : 0);
+
 /** The disc's size against its landscape size: smaller on phones, to fit between the copy and the summit label. */
 export const discScale = (aspect: number) => Math.min(1, Math.max(0.66, aspect / 0.75));
 
