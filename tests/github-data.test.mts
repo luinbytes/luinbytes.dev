@@ -9,6 +9,7 @@ import {
   currentMonth,
   githubData,
   longestStreak,
+  monthDays,
   monthTotals,
   relativeDay,
   weeklyTotals,
@@ -53,6 +54,13 @@ test("monthTotals groups partial months in order across a year boundary", () => 
     { key: "2024-01", label: "January 2024", total: 7, days: [0, 7] },
   ]);
   assert.deepEqual(monthTotals(fixture("2024-03-01", [])), []);
+});
+
+test("monthDays places a month and its busiest day in the calendar", () => {
+  const months = monthTotals(fixture("2023-12-30", [4, 0, 0, 7, 2]));
+  assert.deepEqual(monthDays(months, "2023-12"), { first: 0, last: 1, busiest: 0 });
+  assert.deepEqual(monthDays(months, "2024-01"), { first: 2, last: 4, busiest: 3 });
+  assert.equal(monthDays(months, "2024-02"), null);
 });
 
 test("currentMonth uses the last snapshot month and counts its zero days", () => {

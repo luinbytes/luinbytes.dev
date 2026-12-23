@@ -54,6 +54,8 @@ The default branch is `master`. Pushes to `master` run checks, then build and de
 - The Projects list and the palette's repo results refresh live on each visit from GitHub's public REST API (`GET https://api.github.com/users/luinbytes/repos?type=owner&sort=pushed&direction=desc&per_page=100`, no token), selected by `lib/github-repos.ts`, the same code the snapshot script uses. The result is cached in `sessionStorage` for 10 minutes and revalidated with its ETag. Any timeout (5 s), rate limit, error or malformed answer keeps the committed snapshot silently. Browser tests stub `https://api.github.com/**` and never reach the real API.
 
 <!-- workflow:begin (written by luinbytes/workflow sync.py) -->
+- The sky follows the visitor's local clock (`lib/ridge/sky.ts`). Browser tests pin the clock with `pin_sky` so the canvas is exactly Dusk or Dawn; a test that reads canvas colours needs it.
+
 ## Workflow
 
 Work with pstack, as `~/.agents/AGENTS.md` says. If `~/.local/share/pstack` is missing, as in a cloud session, first run `git clone --depth 1 https://github.com/luinbytes/workflow /tmp/workflow && /tmp/workflow/install.sh`. Stop at a verified pull request: only Lu merges. This repo's values:

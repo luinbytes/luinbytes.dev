@@ -7,13 +7,13 @@ import re
 import signal
 import subprocess
 import unittest
-from datetime import date, timedelta
+from datetime import date, datetime, time, timedelta
 from pathlib import Path
 
 from playwright.sync_api import Page, expect, sync_playwright
 
 from browser_test import (
-    GITHUB_API, LEGACY_HASHES, MAC_USER_AGENT, SNAPSHOT, fulfill_github, stub_github_api, test_port, wait_for_preview,
+    GITHUB_API, LEGACY_HASHES, MAC_USER_AGENT, SNAPSHOT, fulfill_github, pin_sky, stub_github_api, test_port, wait_for_preview,
 )
 
 ANDROID_USER_AGENT = "Mozilla/5.0 (Linux; Android 15; Pixel 8) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/149.0.0.0 Mobile Safari/537.36"
@@ -297,6 +297,7 @@ class RidgeFixesTests(unittest.TestCase):
         page = self.browser.new_page(**options)
         self.addCleanup(page.close)
         stub_github_api(page)
+        pin_sky(page, options.get("color_scheme", "light"))
         return page
 
     def clocked_page(self, **options) -> Page:
@@ -1421,6 +1422,78 @@ class RidgeFixesTests(unittest.TestCase):
                 expect(search).to_have_value("")
                 expect(palette).to_be_visible()
                 page.close()
+
+    # The campsite, the sky's clock and the month highlight.
+    def find_tent(self, page: Page) -> tuple[int, int]:
+        """A viewport point over the camp's first tent: the pointer turns into a hand only over a tent."""
+        width, height = page.viewport_size["width"], page.viewport_size["height"]
+        for y in range(int(height * 0.6), int(height * 0.95), 12):
+            for x in range(int(width * 0.05), int(width * 0.05) + 80, 20):
+                page.mouse.move(x, y)
+                if page.locator("[data-home]").evaluate("(home) => home.style.cursor") == "pointer":
+                    return x, y
+        self.fail("no tent under the pointer")
+
+    def test_a_tent_names_its_repo_and_opens_it(self) -> None:
+        page = self.new_page(viewport={"width": 1440, "height": 900}, color_scheme="dark", reduced_motion="reduce")
+        self.goto_home(page, "#projects")
+        self.settle(page, 2)
+        x, y = self.find_tent(page)
+        name = page.locator("[data-repo]").first.get_attribute("data-repo")
+        tip = page.locator("[data-tip]")
+        expect(tip.locator("div").first).to_have_text(name)
+        expect(tip).to_have_css("opacity", "1")
+        page.mouse.click(x, y)
+        button = page.locator(f'[data-repo="{name}"] button')
+        expect(button).to_have_attribute("aria-expanded", "true")
+        expect(button).to_be_focused()
+        page.keyboard.press("4")
+        expect(tip).to_have_css("opacity", "0")
+
+    def test_the_camp_needs_room_between_the_list_and_the_waypoints(self) -> None:
+        for (width, height), camp in {(1440, 900): "true", (390, 844): "true", (844, 390): "false"}.items():
+            with self.subTest(width=width, height=height):
+                page = self.new_page(viewport={"width": width, "height": height}, reduced_motion="reduce")
+                self.goto_home(page, "#projects")
+                expect(page.locator("[data-home]")).to_have_attribute("data-camp", camp)
+
+    def test_the_sky_follows_the_clock_without_animation(self) -> None:
+        page = self.new_page(viewport={"width": 1440, "height": 900}, color_scheme="dark", reduced_motion="reduce")
+        page.clock.install(time=datetime.combine(date.today(), time(12, 0)))
+        self.goto_home(page)
+        noon = page.evaluate(READ_CANVAS)
+        page.clock.set_system_time(datetime.combine(date.today(), time(23, 0)))
+        self.assertEqual(page.evaluate(READ_CANVAS), noon)
+        page.clock.run_for(61_000)
+        self.assertNotEqual(page.evaluate(READ_CANVAS), noon)
+
+    def test_palette_month_lights_that_month_on_the_range(self) -> None:
+        for motion in ("reduce", "no-preference"):
+            with self.subTest(motion=motion):
+                page = self.new_page(viewport={"width": 1440, "height": 900}, color_scheme="dark", reduced_motion=motion)
+                self.goto_home(page)
+                # The second calendar month is always whole.
+                start = date.fromisoformat(SNAPSHOT["calendar"]["start"])
+                first = (start.replace(day=1) + timedelta(days=32)).replace(day=1)
+                after = (first + timedelta(days=32)).replace(day=1)
+                days = SNAPSHOT["calendar"]["days"][(first - start).days:(after - start).days]
+                label = first.strftime("%B %Y")
+                page.keyboard.press("/")
+                page.get_by_role("combobox").fill(label)
+                page.keyboard.press("Enter")
+                self.settle(page, 1)
+                tip = page.locator("[data-tip]")
+                expect(tip.locator("div").first).to_have_text(label)
+                expect(tip.locator("div").last).to_have_text(contributions(sum(days)))
+                expect(tip).to_have_css("opacity", "1")
+                slider = page.get_by_role("slider", name="Weekly contributions")
+                expect(slider).to_be_focused()
+                expect(slider).to_have_attribute("aria-valuetext", f"{label}: {contributions(sum(days))}")
+                # Stepping to a week puts the month away.
+                page.keyboard.press("ArrowRight")
+                expect(slider).to_have_attribute("aria-valuetext", re.compile("^Week of "))
+                expect(tip.locator("div").first).to_have_text(re.compile("^Week of "))
+
 
 if __name__ == "__main__":
     unittest.main()
