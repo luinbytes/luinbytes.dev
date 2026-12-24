@@ -1,7 +1,7 @@
 // The 404 page's sky: the home's own Ridge renderer, held at the Home stop and drifting the same way.
 // Without a 2D canvas or this script, the CSS backdrop in app/globals.css shows instead.
 import { githubData, weeklyTotals } from "@/lib/github-data";
-import { createRidgeRenderer, createSkyClock, type RidgeRenderer } from "@/lib/ridge";
+import { createRidgeRenderer, createSkyClock, createSnow, isChristmas, type RidgeRenderer } from "@/lib/ridge";
 
 const canvas = document.querySelector<HTMLCanvasElement>("canvas[data-sky]");
 let renderer: RidgeRenderer | null = null;
@@ -14,6 +14,7 @@ try {
 if (canvas && renderer) {
   const sky = renderer;
   const skyNow = createSkyClock();
+  const snow = isChristmas(new Date()) ? createSnow() : null;
   const reduce = window.matchMedia("(prefers-reduced-motion: reduce)");
   const light = window.matchMedia("(prefers-color-scheme: light)");
   let t = 0;
@@ -24,7 +25,7 @@ if (canvas && renderer) {
   const paint = () => {
     if (!sized) return;
     const scheme = light.matches ? "light" : "dark";
-    sky.draw({ cam: 0, t, scheme, sky: skyNow(scheme) });
+    sky.draw({ cam: 0, t, scheme, sky: skyNow(scheme), snow });
   };
   // ~20 fps idle drift, as on the home; it stops with reduced motion or while the tab is hidden.
   const frame = (now: number) => {
@@ -32,6 +33,7 @@ if (canvas && renderer) {
     if (document.hidden || reduce.matches) return;
     if (now - tick >= 50) {
       t += 1.2;
+      snow?.step(Math.min(100, now - tick) / 1000, 0, false);
       tick = now;
       paint();
     }
@@ -45,6 +47,7 @@ if (canvas && renderer) {
     const { width, height } = entry.contentRect;
     if (!width || !height) return;
     sky.resize(width, height);
+    snow?.resize(width, height);
     sized = true;
     paint();
   }).observe(canvas);

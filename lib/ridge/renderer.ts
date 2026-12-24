@@ -21,6 +21,7 @@ import {
 } from "./math.ts";
 import { FIRE, FIRE_H, FIRE_W, TENT, TENT_H, TENT_W, campBlend, campGround, campU, pitchCamp, type CampTent, type Pitch } from "./camp.ts";
 import { STILL_SKIES, moonLit, type RidgeSky } from "./sky.ts";
+import type { Snow } from "./snow.ts";
 
 export interface RidgeFrame {
   /** Stop index 0..3, fractional while the camera pans. */
@@ -36,6 +37,8 @@ export interface RidgeFrame {
   tent?: number;
   /** The hover marker: year position `u` (fractional between weeks) and how much of it shows, 0..1 (a dithered dissolve). */
   marker?: { u: number; alpha: number } | null;
+  /** The Christmas scene: this snow falls in front, the ranges and tents wear it, and the camp has its lights up. */
+  snow?: Snow | null;
 }
 
 export interface RidgeRenderer {
@@ -70,6 +73,11 @@ const REACH = 2.4;
 /** The moon's darker patches, in moon radii: centre and size. */
 const MARIA = [[-0.35, -0.3, 0.26], [0.25, 0.1, 0.32], [-0.2, 0.5, 0.18]];
 const FLAME = { r: hexToRgb("#f0703c"), y: hexToRgb("#ffd98a"), w: hexToRgb("#3a2230") };
+/** How white each range's snow is, back to front: faint on the far two, where small copy crosses them. */
+const SNOW_CAP = [0.2, 0.28, 0.62];
+const WHITE: Rgb = [255, 255, 255];
+/** The camp's string lights. */
+const BULBS = ["#ff5a5f", "#ffd166", "#4fd18b", "#5ab8ff", "#ff8ad8"].map(hexToRgb);
 /** Canvas pixels a campfire's light carries. */
 const FIRELIGHT = 13;
 /** BAYER scaled to the dither's channel spread. */
@@ -254,7 +262,7 @@ export function createRidgeRenderer(canvas: HTMLCanvasElement, { weeks }: { week
   }
 
   // The camp: like the marker, exact colours over the finished frame. Only the firelight is dithered, into the ground around each fire.
-  function drawCamp(cam: number, t: number, active: number) {
+  function drawCamp(cam: number, t: number, active: number, snowy: boolean) {
     const { layers, haze, sun } = sky.palette;
     const dark = layers[2];
     for (let i = 0; i < pitches.length; i++) {
@@ -291,15 +299,44 @@ export function createRidgeRenderer(canvas: HTMLCanvasElement, { weeks }: { week
         }));
       }
       TENT.forEach((row, y) => [...row].forEach((c, x) => c !== "." && put(at.x + x, at.y + y, tones[c])));
+      if (snowy) {
+        // Snow lies along both slopes of the roof, thicker on the lit side.
+        TENT.forEach((row, y) => [...row].forEach((c, x) => {
+          const above = TENT[y - 1]?.[x] ?? ".";
+          if ((c === "l" || c === "s") && (above === "." || above === "p")) put(at.x + x, at.y + y, mixRgb(WHITE, c === "l" ? haze : dark, c === "l" ? 0.08 : 0.3));
+        }));
+      }
       if (lit) {
         // Fires step every fifth drift beat (a quarter second), each on its own frame.
         const flame = FIRE[(Math.floor(t / 6) + i * 3) % FIRE.length];
         flame.forEach((row, y) => [...row].forEach((c, x) => c !== "." && put(fireX + x, fireY + y, FLAME[c as keyof typeof FLAME])));
       }
     }
+    if (snowy) drawLights(cam, t);
   }
 
-  function draw({ cam, t, scheme, sky: nextSky = STILL_SKIES[scheme], span, tent = -1, marker }: RidgeFrame) {
+  /** String lights sag from each tent's pole to the next, every bulb twinkling on its own beat. */
+  function drawLights(cam: number, t: number) {
+    const wire = mixRgb(sky.palette.layers[2], sky.palette.haze, 0.35);
+    for (let i = 1; i < pitches.length; i++) {
+      const a = tentAt(i - 1, cam);
+      const b = tentAt(i, cam);
+      const pole = TENT_W >> 1;
+      const gap = b.x - a.x;
+      for (let k = 1; k < gap; k++) {
+        const f = k / gap;
+        const x = a.x + pole + k;
+        const y = Math.round(a.y + (b.y - a.y) * f + 8 * f * (1 - f));
+        put(x, y, wire);
+        if (k % 4 !== 2) continue;
+        const n = (k >> 2) + i * 3;
+        const glow = (Math.floor(t / 14) + n * 2) % 5 ? 0 : 0.55;
+        put(x, y + 1, mixRgb(BULBS[n % BULBS.length], wire, glow));
+      }
+    }
+  }
+
+  function draw({ cam, t, scheme, sky: nextSky = STILL_SKIES[scheme], span, tent = -1, marker, snow }: RidgeFrame) {
     if (!img) return;
     lastT = t;
     if (nextSky !== sky) setSky(nextSky);
@@ -373,6 +410,10 @@ export function createRidgeRenderer(canvas: HTMLCanvasElement, { weeks }: { week
     const litTo = span ? Math.ceil(yearX(span.to, cam) * w) : -1;
     const lit = span ? span.alpha * 0.75 : 0;
 
+    const snowTone = mixRgb(WHITE, haze, 0.15);
+    // Ragged lower edges for the snow line, fixed to each range so they pan with it.
+    const capShift = PARALLAX.map((p) => Math.round(cam * p * w));
+
     for (let y = 0, p = 0; y < h; y++) {
       const ty = y / h;
       const bgMix = clamp01((ty - 0.74) * 2);
@@ -397,6 +438,14 @@ export function createRidgeRenderer(canvas: HTMLCanvasElement, { weeks }: { week
         let lr = l[0] + (haze[0] - l[0]) * a;
         let lg = l[1] + (haze[1] - l[1]) * a;
         let lb = l[2] + (haze[2] - l[2]) * a;
+        if (snow) {
+          const wx = x + capShift[j];
+          const reach = 3.5 + j + 1.3 * Math.sin(wx * 0.31 + j) + 1.1 * Math.sin(wx * 0.83 + j * 2) + 0.9 * Math.sin(wx * 1.9);
+          const m = SNOW_CAP[j] * clamp01(1.5 - ((ty - top[j * w + x]) * h) / reach);
+          lr += (snowTone[0] - lr) * m;
+          lg += (snowTone[1] - lg) * m;
+          lb += (snowTone[2] - lb) * m;
+        }
         if (j === 2 && x >= litFrom && x <= litTo) {
           // Brightest at the crest, fading down the slope.
           const m = lit * clamp01(1 - k * 1.1);
@@ -407,7 +456,8 @@ export function createRidgeRenderer(canvas: HTMLCanvasElement, { weeks }: { week
         out[p] = pack(lr + (bg[0] - lr) * bgMix, lg + (bg[1] - lg) * bgMix, lb + (bg[2] - lb) * bgMix, DITHER[row + (x & 7)]);
       }
     }
-    if (campTop !== null) drawCamp(cam, t, tent);
+    if (campTop !== null) drawCamp(cam, t, tent, !!snow);
+    snow?.paint({ put, width: w, height: h, palette, cam });
     if (marker) drawMarker(marker.u, marker.alpha, cam);
     ctx!.putImageData(img, 0, 0);
   }
