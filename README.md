@@ -162,3 +162,7 @@ settings, not in this repository.
 Pull requests and pushes to `nightly` run dependency auditing, lint, unit tests,
 and the production browser suite. Deployment actions use pinned commits, and
 only the deployment job receives Pages write and identity-token permissions.
+
+<p align="center">
+  <a href="https://luinbytes.dev"><img src=".github/luinbytes-88x31.gif" width="88" height="31" alt="luinbytes.dev"></a>
+</p>
