@@ -4,9 +4,11 @@ import { CommandPalette } from "@/components/command-palette";
 import { useKeyboardHints } from "@/components/use-keyboard-hints";
 import { busiestDay, longestStreak, monthDays, monthTotals, relativeDay, weeklyTotals, type GithubData } from "@/lib/github-data";
 import { languageColors } from "@/lib/language-colors";
-import { PIXEL, TENT_H, createRidgeRenderer, createSkyClock, hexToRgb, type RidgeRenderer } from "@/lib/ridge";
+import { PIXEL, TENT_H, createRidgeRenderer, createSkyClock, createSnow, hexToRgb, isChristmas, type RidgeRenderer } from "@/lib/ridge";
 import { easeTowards, smoothDamp } from "@/lib/ridge/math";
 import { startLiveRepos } from "./live-repos";
+import { SantaHat } from "./santa-hat";
+import { createSnowPlay } from "./snow-play";
 import {
   STOPS,
   boxesOverlap,
@@ -110,6 +112,7 @@ export function RidgeHome({ data }: { data: GithubData }) {
   const headingRefs = useRef<(HTMLHeadingElement | null)[]>([]);
   const repoRefs = useRef(new Map<string, HTMLButtonElement>());
   const markRef = useRef<HTMLAnchorElement>(null);
+  const barRef = useRef<HTMLButtonElement>(null);
   const graphRef = useRef<HTMLDivElement>(null);
   const navRef = useRef<HTMLElement>(null);
   const listRef = useRef<HTMLUListElement>(null);
@@ -199,6 +202,7 @@ export function RidgeHome({ data }: { data: GithubData }) {
       renderer = null; // No 2D canvas: the page still works over the plain background.
     }
     const skyNow = createSkyClock();
+    const snow = renderer && isChristmas(new Date()) ? createSnow() : null;
     const stops = stopRefs.current;
     // Summit label size and leader length, measured on resize so place() never forces layout.
     let label = { w: 0, h: 0, leader: 0, flip: false };
@@ -264,6 +268,24 @@ export function RidgeHome({ data }: { data: GithubData }) {
       const pitched = highest <= lowest && projects.scrollHeight <= projects.clientHeight;
       renderer.setCamp(tents, pitched ? Math.min(lowest, Math.max(highest, vh * 0.78)) / vh : null);
       home.dataset.camp = String(pitched);
+    };
+    // Snow settles on the search bar, the repo list and the lines between the waypoints. A stop that scrolls (landscape
+    // phones) moves its copy under the snow, so there it only falls.
+    const fitSnow = () => {
+      if (!snow) return;
+      snow.resize(vw, vh);
+      const box = (el: Element, key: string, stop: number | null) => {
+        const { left, top, width } = el.getBoundingClientRect();
+        // Where the copy rests, undoing the camera's pan.
+        const pan = stop === null ? 0 : (a.cam - stop) * 0.38 * vw;
+        return { key, stop, x: (left + pan) / vw, y: top / vh, w: width / vw };
+      };
+      const panels = ([[barRef.current, "search", 0], [listRef.current, "repos", 2]] as const).flatMap(([el, key, stop]) => {
+        const section = stops[stop];
+        return el && section && section.scrollHeight <= section.clientHeight ? [box(el, key, stop)] : [];
+      });
+      const lines = [...(navRef.current?.querySelectorAll("[data-track]") ?? [])].map((el, i) => box(el, `line ${i}`, null));
+      snow.setLedges([...panels, ...lines]);
     };
     let tent = -1; // under the pointer
     const tentUnder = (x: number, y: number) => {
@@ -400,6 +422,7 @@ export function RidgeHome({ data }: { data: GithubData }) {
         span: lit && { from: lit.from, to: lit.to, alpha: clamp01(1 - Math.abs(a.cam - 1) / READOUT_FADE) },
         tent: tent < 0 ? reposRef.current.findIndex(({ name }) => name === openRepoRef.current) : tent,
         marker: alpha ? { u: hover.u, alpha } : null,
+        snow,
       });
     };
     const draw = () => {
@@ -415,7 +438,8 @@ export function RidgeHome({ data }: { data: GithubData }) {
       const gliding = hoverMoving();
       const drifting = !a.reduce && onScreen;
       // Idle frames wait for the drift's own 50 ms beat, not 50 ms after the last camera frame, so arriving never skips a step.
-      if (!moving && !gliding && drifting && now - a.tick < 50) {
+      const playing = !!snow?.busy();
+      if (!moving && !gliding && !playing && drifting && now - a.tick < 50) {
         a.raf = requestAnimationFrame(frame);
         return;
       }
@@ -428,15 +452,27 @@ export function RidgeHome({ data }: { data: GithubData }) {
         a.tick = now;
       }
       stepHover(dt);
+      if (moving) play?.drop(now);
+      // An idle frame is a whole drift beat long, past dt's cap for the camera.
+      snow?.step(Math.min(100, a.last ? now - a.last : 16.7) / 1000, a.cam, a.reduce);
       draw();
       place();
       a.last = now;
-      if (moving || drifting || hoverMoving()) a.raf = requestAnimationFrame(frame);
+      if (moving || drifting || hoverMoving() || snow?.busy()) a.raf = requestAnimationFrame(frame);
     };
     const kick = () => {
       if (!a.raf && !document.hidden) a.raf = requestAnimationFrame(frame);
     };
     kickRef.current = kick;
+
+    const play = snow && createSnowPlay({
+      snow,
+      host: home,
+      size: () => ({ w: vw, h: vh }),
+      ready: () => Math.abs(a.target - a.cam) < 0.01 && !paletteOpenRef.current,
+      cursor: () => (tent < 0 ? "" : "pointer"),
+      kick,
+    });
 
     let live = true;
     const resize = () => {
@@ -444,6 +480,7 @@ export function RidgeHome({ data }: { data: GithubData }) {
       renderer?.resize(vw, vh);
       fitSummit();
       fitCamp();
+      fitSnow();
       // Resizing clears the canvas; the visibility observer reports a task later, so repaint now.
       paint();
       place();
@@ -453,6 +490,7 @@ export function RidgeHome({ data }: { data: GithubData }) {
       tent = -1;
       home.style.cursor = "";
       fitCamp();
+      fitSnow(); // An opened repo can make the stop scroll.
       kick();
     };
     // The canvas fills the viewport once the page is live, so its box is the viewport size (it is 0 while hidden).
@@ -530,7 +568,7 @@ export function RidgeHome({ data }: { data: GithubData }) {
 
     let touch: [number, number, boolean] | null = null;
     const onTouchStart = (e: TouchEvent) => {
-      touch = e.touches.length === 1 && !scrollable(e.target) ? [e.touches[0].clientX, e.touches[0].clientY, overflows(e.target)] : null;
+      touch = e.touches.length === 1 && !play?.touching() && !scrollable(e.target) ? [e.touches[0].clientX, e.touches[0].clientY, overflows(e.target)] : null;
     };
     const onTouchEnd = (e: TouchEvent) => {
       if (!touch) return;
@@ -602,7 +640,7 @@ export function RidgeHome({ data }: { data: GithubData }) {
       kick();
     };
     const onPointer = (e: PointerEvent) => {
-      if (!tip || !renderer) return;
+      if (!tip || !renderer || snow?.holding()) return;
       // Touch has no hover: a tap names its week, and swipes are left to navigation.
       if (e.pointerType === "touch" && e.type === "pointermove") return;
       if (e.pointerType !== "touch") pointAtTent((e.target as Element | null)?.closest?.("a, button, ul, header, nav, dialog") ? -1 : tentUnder(e.clientX, e.clientY));
@@ -621,6 +659,7 @@ export function RidgeHome({ data }: { data: GithubData }) {
 
     // A tent opens its repo in the list, which is also how the keyboard and screen readers reach it.
     const onClick = (e: globalThis.MouseEvent) => {
+      if (play?.dropped()) return;
       if ((e.target as Element | null)?.closest?.("a, button, ul, header, nav, dialog")) return;
       const repo = reposRef.current[tentUnder(e.clientX, e.clientY)];
       if (repo) openRepoByName(repo.name);
@@ -673,6 +712,7 @@ export function RidgeHome({ data }: { data: GithubData }) {
       window.removeEventListener("wheel", onWheel);
       window.removeEventListener("touchstart", onTouchStart);
       window.removeEventListener("touchend", onTouchEnd);
+      play?.detach();
       window.removeEventListener("pointermove", onPointer);
       window.removeEventListener("pointerdown", onPointer);
       window.removeEventListener("click", onClick);
@@ -733,9 +773,9 @@ export function RidgeHome({ data }: { data: GithubData }) {
 
       <main>
         <section id={STOPS[0].id} ref={stopRef(0)} className={`${styles.stop} ${styles.gut}`} data-stop="0" aria-label={STOPS[0].title}>
-          <h1 ref={headingRef(0)} className={`${styles.big} ${styles.hero}`} tabIndex={-1}>{legacyAnchor(0)}Lu</h1>
+          <h1 ref={headingRef(0)} className={`${styles.big} ${styles.hero}`} tabIndex={-1}>{legacyAnchor(0)}{now && isChristmas(now) && <SantaHat className={styles.hat} />}Lu</h1>
           <p className={styles.intro}>Writing Linux, Android and Rust software on GitHub as {data.login} since {data.since}.</p>
-          <button type="button" className={`${styles.glass} ${styles.bar}`} aria-keyshortcuts={shortcut?.aria} data-needs-js="" onClick={() => setPaletteOpen(true)}>
+          <button ref={barRef} type="button" className={`${styles.glass} ${styles.bar}`} aria-keyshortcuts={shortcut?.aria} data-needs-js="" onClick={() => setPaletteOpen(true)}>
             <span className={styles.query}>Search projects, sections and months…</span>
             {shortcut && <>
               <kbd className={styles.kbd}>{shortcut.text}</kbd>
@@ -847,7 +887,7 @@ export function RidgeHome({ data }: { data: GithubData }) {
       <nav ref={navRef} className={`${styles.way} ${styles.gut}`} aria-label="Sections">
         {STOPS.map(({ index, id, title }) => (
           <Fragment key={id}>
-            {index > 0 && <span className={styles.track} aria-hidden="true" />}
+            {index > 0 && <span className={styles.track} aria-hidden="true" data-track="" />}
             <a className={styles.wp} href={stopHash(index)} aria-current={ready && stop === index ? "step" : undefined} onClick={goLink(index)}>
               <i aria-hidden="true" />
               <span>{title}</span>

@@ -58,9 +58,14 @@ def stub_github_api(page: Page) -> None:
 
 
 def pin_sky(page: Page, scheme: str) -> None:
-    """Holds today's clock where the sky is exactly Dusk or Dawn; timers and animation still run."""
+    """Holds the clock where the sky is exactly Dusk or Dawn; timers and animation still run.
+
+    The date is today's, or the day after the Christmas theme ends while it runs, so its snow never lands in these tests."""
+    today = datetime.date.today()
+    if today.month == 12 or (today.month == 1 and today.day <= 6):
+        today = datetime.date(today.year + (today.month == 12), 1, 7)
     page.clock.set_fixed_time(datetime.datetime.combine(
-        datetime.date.today(), datetime.time(18, 30) if scheme == "dark" else datetime.time(6, 15)))
+        today, datetime.time(18, 30) if scheme == "dark" else datetime.time(6, 15)))
 
 
 def test_port() -> int:
