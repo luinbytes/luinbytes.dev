@@ -125,10 +125,13 @@
 .hero {
   /* The height cap binds only below about 600px, where the full size would push the search bar into the waypoints. */
   font-size: min(clamp(120px, 22vw, 260px), 113dvh - 410px);
+  position: relative;
   font-stretch: var(--wd, 100%);
   transition: font-stretch .9s cubic-bezier(.2, .7, .2, 1);
 }
 .title { font-size: clamp(64px, 11vw, 132px); font-stretch: 112%; }
+/* Sits on the L, in whole scene pixels (4px each). */
+.hat { position: absolute; top: calc(.09em - 34px); left: -14px; width: 72px; height: 40px; pointer-events: none; }
 .big:focus, .lede:focus { outline: none; }
 .big:focus-visible, .lede:focus-visible { outline: 2px solid var(--accent); outline-offset: 4px; }
 

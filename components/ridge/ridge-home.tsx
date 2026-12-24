@@ -4,9 +4,10 @@ import { CommandPalette } from "@/components/command-palette";
 import { useKeyboardHints } from "@/components/use-keyboard-hints";
 import { busiestDay, longestStreak, monthDays, monthTotals, relativeDay, weeklyTotals, type GithubData } from "@/lib/github-data";
 import { languageColors } from "@/lib/language-colors";
-import { PIXEL, TENT_H, createRidgeRenderer, createSkyClock, hexToRgb, type RidgeRenderer } from "@/lib/ridge";
+import { PIXEL, TENT_H, createRidgeRenderer, createSkyClock, createSnow, hexToRgb, isChristmas, type RidgeRenderer } from "@/lib/ridge";
 import { easeTowards, smoothDamp } from "@/lib/ridge/math";
 import { startLiveRepos } from "./live-repos";
+import { SantaHat } from "./santa-hat";
 import {
   STOPS,
   boxesOverlap,
@@ -48,6 +49,7 @@ const READOUT_FADE = 0.4;
 /** Milliseconds: the marker's glide between weeks (critically damped) and the readout's fade time constant. */
 const MARKER_GLIDE = 100;
 const READOUT_TAU = 50;
+const SNOW_POINTER = ["pointermove", "pointerdown", "pointerup", "pointercancel"] as const;
 
 type Month = { key: string; label: string; total: number; week: number; from: number; to: number };
 
@@ -110,6 +112,7 @@ export function RidgeHome({ data }: { data: GithubData }) {
   const headingRefs = useRef<(HTMLHeadingElement | null)[]>([]);
   const repoRefs = useRef(new Map<string, HTMLButtonElement>());
   const markRef = useRef<HTMLAnchorElement>(null);
+  const barRef = useRef<HTMLButtonElement>(null);
   const graphRef = useRef<HTMLDivElement>(null);
   const navRef = useRef<HTMLElement>(null);
   const listRef = useRef<HTMLUListElement>(null);
@@ -199,6 +202,7 @@ export function RidgeHome({ data }: { data: GithubData }) {
       renderer = null; // No 2D canvas: the page still works over the plain background.
     }
     const skyNow = createSkyClock();
+    const snow = renderer && isChristmas(new Date()) ? createSnow() : null;
     const stops = stopRefs.current;
     // Summit label size and leader length, measured on resize so place() never forces layout.
     let label = { w: 0, h: 0, leader: 0, flip: false };
@@ -264,6 +268,16 @@ export function RidgeHome({ data }: { data: GithubData }) {
       const pitched = highest <= lowest && projects.scrollHeight <= projects.clientHeight;
       renderer.setCamp(tents, pitched ? Math.min(lowest, Math.max(highest, vh * 0.78)) / vh : null);
       home.dataset.camp = String(pitched);
+    };
+    // Snow settles on the search bar. Where Home scrolls (landscape phones) the bar moves under it, so there it only falls.
+    const fitSnow = () => {
+      const bar = barRef.current;
+      const arrival = stops[0];
+      if (!snow || !bar || !arrival) return;
+      snow.resize(vw, vh);
+      const box = bar.getBoundingClientRect();
+      const fits = arrival.scrollHeight <= arrival.clientHeight;
+      snow.setLedge(fits ? { x: (box.left + a.cam * 0.38 * vw) / vw, y: box.top / vh, w: box.width / vw } : null);
     };
     let tent = -1; // under the pointer
     const tentUnder = (x: number, y: number) => {
@@ -400,6 +414,7 @@ export function RidgeHome({ data }: { data: GithubData }) {
         span: lit && { from: lit.from, to: lit.to, alpha: clamp01(1 - Math.abs(a.cam - 1) / READOUT_FADE) },
         tent: tent < 0 ? reposRef.current.findIndex(({ name }) => name === openRepoRef.current) : tent,
         marker: alpha ? { u: hover.u, alpha } : null,
+        snow,
       });
     };
     const draw = () => {
@@ -415,7 +430,8 @@ export function RidgeHome({ data }: { data: GithubData }) {
       const gliding = hoverMoving();
       const drifting = !a.reduce && onScreen;
       // Idle frames wait for the drift's own 50 ms beat, not 50 ms after the last camera frame, so arriving never skips a step.
-      if (!moving && !gliding && drifting && now - a.tick < 50) {
+      const playing = !!snow?.busy();
+      if (!moving && !gliding && !playing && drifting && now - a.tick < 50) {
         a.raf = requestAnimationFrame(frame);
         return;
       }
@@ -428,10 +444,13 @@ export function RidgeHome({ data }: { data: GithubData }) {
         a.tick = now;
       }
       stepHover(dt);
+      if (a.target !== 0) dropBall(now);
+      // An idle frame is a whole drift beat long, past dt's cap for the camera.
+      snow?.step(Math.min(100, a.last ? now - a.last : 16.7) / 1000, a.cam, a.reduce);
       draw();
       place();
       a.last = now;
-      if (moving || drifting || hoverMoving()) a.raf = requestAnimationFrame(frame);
+      if (moving || drifting || hoverMoving() || snow?.busy()) a.raf = requestAnimationFrame(frame);
     };
     const kick = () => {
       if (!a.raf && !document.hidden) a.raf = requestAnimationFrame(frame);
@@ -444,6 +463,7 @@ export function RidgeHome({ data }: { data: GithubData }) {
       renderer?.resize(vw, vh);
       fitSummit();
       fitCamp();
+      fitSnow();
       // Resizing clears the canvas; the visibility observer reports a task later, so repaint now.
       paint();
       place();
@@ -528,11 +548,67 @@ export function RidgeHome({ data }: { data: GithubData }) {
       if (step) go(a.target + step);
     };
 
+    // The snow on the search bar: a pointer passing through rolls it into balls, and a press picks a ball up.
+    const atHome = () => a.target === 0 && a.cam < 0.01 && !paletteOpenRef.current;
+    const overCopy = (target: EventTarget | null) => !!(target as Element | null)?.closest?.("a, button, header, nav, dialog");
+    const snowMove = (x: number, y: number, at: number, free: boolean) => {
+      if (!snow || !atHome()) return;
+      snow.move(x / vw, y / vh, at, free);
+      if (snow.busy()) kick();
+    };
+    const snowPress = (x: number, y: number, at: number) => {
+      if (!snow || !atHome() || !snow.press(x / vw, y / vh, at)) return false;
+      kick();
+      return true;
+    };
+    function dropBall(at: number) {
+      if (!snow?.holding()) return;
+      snow.release(at);
+      home!.style.cursor = "";
+      kick();
+    }
+    const onSnowPointer = (e: PointerEvent) => {
+      if (!snow || e.pointerType === "touch") return; // Touches come through the touch events, which a pan never cancels.
+      if (e.type === "pointermove") {
+        const free = !overCopy(e.target);
+        // Released outside the window: no pointerup came.
+        if (snow.holding() && !(e.buttons & 1)) dropBall(e.timeStamp);
+        snowMove(e.clientX, e.clientY, e.timeStamp, free);
+        if (atHome()) home.style.cursor = snow.holding() ? "grabbing" : free && snow.over(e.clientX / vw, e.clientY / vh) ? "grab" : "";
+      } else if (e.type === "pointerdown") {
+        if (e.button === 0 && !overCopy(e.target) && snowPress(e.clientX, e.clientY, e.timeStamp)) home.style.cursor = "grabbing";
+      } else dropBall(e.timeStamp);
+    };
+    // Dragging a ball must not select the copy it passes.
+    const onMouseDown = (e: globalThis.MouseEvent) => {
+      if (snow?.holding()) e.preventDefault();
+    };
+    let rolling: number | null = null; // the height a finger is rolling snow at
+    const onTouchMove = (e: TouchEvent) => {
+      const { clientX, clientY } = e.changedTouches[0];
+      snowMove(clientX, rolling === null ? clientY : rolling * vh, e.timeStamp, rolling !== null);
+    };
+
     let touch: [number, number, boolean] | null = null;
     const onTouchStart = (e: TouchEvent) => {
+      const { clientX, clientY } = e.touches[0];
+      rolling = null;
+      if (e.touches.length === 1 && !overCopy(e.target)) {
+        const carrying = snowPress(clientX, clientY, e.timeStamp);
+        if (!carrying && atHome()) rolling = snow?.rollLine(clientX / vw, clientY / vh) ?? null;
+        if (carrying || rolling !== null) {
+          touch = null; // Playing with the snow, not swiping to the next stop.
+          return;
+        }
+      }
       touch = e.touches.length === 1 && !scrollable(e.target) ? [e.touches[0].clientX, e.touches[0].clientY, overflows(e.target)] : null;
     };
+    const onTouchCancel = (e: TouchEvent) => {
+      dropBall(e.timeStamp);
+      touch = null;
+    };
     const onTouchEnd = (e: TouchEvent) => {
+      dropBall(e.timeStamp);
       if (!touch) return;
       const dx = e.changedTouches[0].clientX - touch[0];
       const dy = e.changedTouches[0].clientY - touch[1];
@@ -653,6 +729,10 @@ export function RidgeHome({ data }: { data: GithubData }) {
     window.addEventListener("wheel", onWheel, { passive: true });
     window.addEventListener("touchstart", onTouchStart, { passive: true });
     window.addEventListener("touchend", onTouchEnd, { passive: true });
+    window.addEventListener("touchmove", onTouchMove, { passive: true });
+    window.addEventListener("touchcancel", onTouchCancel, { passive: true });
+    for (const type of SNOW_POINTER) window.addEventListener(type, onSnowPointer, { passive: true });
+    window.addEventListener("mousedown", onMouseDown);
     window.addEventListener("pointermove", onPointer, { passive: true });
     window.addEventListener("pointerdown", onPointer, { passive: true });
     window.addEventListener("click", onClick);
@@ -673,6 +753,10 @@ export function RidgeHome({ data }: { data: GithubData }) {
       window.removeEventListener("wheel", onWheel);
       window.removeEventListener("touchstart", onTouchStart);
       window.removeEventListener("touchend", onTouchEnd);
+      window.removeEventListener("touchmove", onTouchMove);
+      window.removeEventListener("touchcancel", onTouchCancel);
+      for (const type of SNOW_POINTER) window.removeEventListener(type, onSnowPointer);
+      window.removeEventListener("mousedown", onMouseDown);
       window.removeEventListener("pointermove", onPointer);
       window.removeEventListener("pointerdown", onPointer);
       window.removeEventListener("click", onClick);
@@ -733,9 +817,9 @@ export function RidgeHome({ data }: { data: GithubData }) {
 
       <main>
         <section id={STOPS[0].id} ref={stopRef(0)} className={`${styles.stop} ${styles.gut}`} data-stop="0" aria-label={STOPS[0].title}>
-          <h1 ref={headingRef(0)} className={`${styles.big} ${styles.hero}`} tabIndex={-1}>{legacyAnchor(0)}Lu</h1>
+          <h1 ref={headingRef(0)} className={`${styles.big} ${styles.hero}`} tabIndex={-1}>{legacyAnchor(0)}{now && isChristmas(now) && <SantaHat className={styles.hat} />}Lu</h1>
           <p className={styles.intro}>Writing Linux, Android and Rust software on GitHub as {data.login} since {data.since}.</p>
-          <button type="button" className={`${styles.glass} ${styles.bar}`} aria-keyshortcuts={shortcut?.aria} data-needs-js="" onClick={() => setPaletteOpen(true)}>
+          <button ref={barRef} type="button" className={`${styles.glass} ${styles.bar}`} aria-keyshortcuts={shortcut?.aria} data-needs-js="" onClick={() => setPaletteOpen(true)}>
             <span className={styles.query}>Search projects, sections and months…</span>
             {shortcut && <>
               <kbd className={styles.kbd}>{shortcut.text}</kbd>

@@ -55,6 +55,7 @@ The default branch is `master`. Pushes to `master` run checks, then build and de
 
 <!-- workflow:begin (written by luinbytes/workflow sync.py) -->
 - The sky follows the visitor's local clock (`lib/ridge/sky.ts`). Browser tests pin the clock with `pin_sky` so the canvas is exactly Dusk or Dawn; a test that reads canvas colours needs it.
+- The Christmas theme (`lib/ridge/snow.ts`) runs from 1 December to 6 January on the visitor's clock. `pin_sky` also keeps the date outside it; a test of the theme sets its own December clock.
 
 ## Workflow
 
