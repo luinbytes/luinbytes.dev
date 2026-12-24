@@ -13,10 +13,12 @@ function seeded() {
   let s = 7;
   return () => (s = (s * 16807) % 2147483647) / 2147483647;
 }
+const stacks = (snow: Snow) => snow.ledges()[0].stacks;
+const depth = (snow: Snow) => snow.ledges()[0].depth;
 function world() {
   const snow = createSnow(seeded());
   snow.resize(W * 4, H * 4);
-  snow.setLedge({ x: 0.1, y: BASE / H, w: 0.8 });
+  snow.setLedges([{ key: "bar", stop: 0, x: 0.1, y: BASE / H, w: 0.8 }]);
   let now = 0;
   const run = (seconds: number, still = true) => {
     for (let t = 0; t < seconds; t += FRAME) snow.step(FRAME, 0, still);
@@ -45,13 +47,13 @@ function world() {
   };
   const middle = (s: { r: number[] }) => BASE - s.r[0];
   const pick = (i: number) => {
-    const s = snow.stacks()[i];
+    const s = stacks(snow)[i];
     assert.ok(snow.press(s.x / W, middle(s) / H, now), "nothing to pick up");
     return s;
   };
   return { snow, run, drag, roll, pick, release: () => snow.release(now) };
 }
-const total = (snow: Snow) => snow.depth().reduce((a, b) => a + b, 0);
+const total = (snow: Snow) => depth(snow).reduce((a, b) => a + b, 0);
 
 test("the theme runs from 1 December to 6 January", () => {
   const on = (month: number, day: number) => isChristmas(new Date(2026, month, day, 12));
@@ -63,52 +65,52 @@ test("falling snow builds up on the ledge", () => {
   const before = total(snow);
   run(60, false);
   assert.ok(total(snow) > before * 1.15, `${before} to ${total(snow)}`);
-  assert.ok(Math.max(...snow.depth()) <= 4);
+  assert.ok(Math.max(...depth(snow)) <= 4);
 });
 
 test("a rolled ball takes the snow it crosses and coasts on past the pointer", () => {
   const { snow, drag, run } = world();
   drag([[40, BASE], [70, BASE]]);
-  const [ball] = snow.stacks();
+  const [ball] = stacks(snow);
   assert.ok(ball.v > 0);
   run(4);
-  const [rested] = snow.stacks();
+  const [rested] = stacks(snow);
   assert.equal(rested.v, 0);
   assert.ok(rested.x > ball.x + 5, `${ball.x} to ${rested.x}`);
   assert.ok(rested.r[0] > ball.r[0]);
-  assert.ok(snow.depth()[60 - 21] < 1);
+  assert.ok(depth(snow)[60 - 21] < 1);
 });
 
 test("a ball rolled too big collapses back into a heap", () => {
   const { snow, drag } = world();
   let biggest = 0;
   drag([[30, 30], [30, BASE]], 200);
-  for (let x = 30; x < 170 && (x < 40 || snow.stacks().length); x++) {
+  for (let x = 30; x < 170 && (x < 40 || stacks(snow).length); x++) {
     drag([[x, BASE], [x + 1, BASE]]);
-    biggest = Math.max(biggest, ...snow.stacks().map((s) => s.r[0]));
+    biggest = Math.max(biggest, ...stacks(snow).map((s) => s.r[0]));
   }
   assert.ok(biggest > COLLAPSE_R * 0.8 && biggest < COLLAPSE_R, String(biggest));
-  assert.equal(snow.stacks().length, 0);
-  assert.ok(Math.max(...snow.depth()) > 4);
+  assert.equal(stacks(snow).length, 0);
+  assert.ok(Math.max(...depth(snow)) > 4);
 });
 
 test("dropping one ball on another makes a snowman with the bigger ball below, and its head lifts off again", () => {
   const { snow, roll, pick, drag, release, run } = world();
   roll(30, 45);
   roll(160, 130);
-  assert.equal(snow.stacks().length, 2);
+  assert.equal(stacks(snow).length, 2);
   const big = pick(1);
-  const small = snow.stacks()[0];
+  const small = stacks(snow)[0];
   drag([[big.x, BASE - big.r[0]], [big.x, 30], [small.x, 30]]);
   run(0.2);
   release();
   run(2);
-  const [man, ...rest] = snow.stacks();
+  const [man, ...rest] = stacks(snow);
   assert.equal(rest.length, 0);
   assert.equal(man.r.length, 2);
   assert.ok(man.r[0] > man.r[1]);
   pick(0);
-  assert.deepEqual(snow.stacks()[0].r, [man.r[0]]);
+  assert.deepEqual(stacks(snow)[0].r, [man.r[0]]);
 });
 
 test("a ball let go of at rest drops where it is; a flung one flies on and knocks a snowman apart", () => {
@@ -116,27 +118,27 @@ test("a ball let go of at rest drops where it is; a flung one flies on and knock
   roll(25, 35);
   roll(90, 100);
   roll(175, 165);
-  assert.equal(snow.stacks().length, 3);
+  assert.equal(stacks(snow).length, 3);
   const head = pick(0);
-  const body = snow.stacks()[0];
+  const body = stacks(snow)[0];
   drag([[head.x, 30], [30, 40]]);
   run(0.2);
   release();
   run(2);
-  assert.ok(Math.abs(snow.stacks()[0].x - 30) < 1, "the ball did not drop straight down");
+  assert.ok(Math.abs(stacks(snow)[0].x - 30) < 1, "the ball did not drop straight down");
 
   pick(0);
   drag([[30, 30], [body.x, 30]]);
   run(0.2);
   release();
   run(2);
-  assert.deepEqual(snow.stacks().map((s) => s.r.length), [2, 1]);
+  assert.deepEqual(stacks(snow).map((s) => s.r.length), [2, 1]);
 
   pick(1);
   drag([[body.x + 45, 46], [body.x + 15, 46]], 2);
   release();
   run(3);
-  assert.ok(snow.stacks().every((s) => s.r.length === 1), "the snowman still stands");
+  assert.ok(stacks(snow).every((s) => s.r.length === 1), "the snowman still stands");
 });
 
 test("everything comes to rest, so the page goes back to its idle frame rate", () => {
@@ -144,4 +146,20 @@ test("everything comes to rest, so the page goes back to its idle frame rate", (
   roll(40, 60);
   run(3);
   assert.equal(snow.busy(), false);
+});
+
+test("every ledge at rest on screen collects snow, and one in another section waits for the camera", () => {
+  const snow = createSnow(seeded());
+  snow.resize(W * 4, H * 4);
+  const boxes = [{ key: "home", stop: 0, x: 0, y: 0.4, w: 1 }, { key: "list", stop: 2, x: 0, y: 0.4, w: 1 }, { key: "line", stop: null, x: 0, y: 0.9, w: 1 }];
+  snow.setLedges(boxes);
+  const depths = () => snow.ledges().map(({ depth }) => depth.reduce((a, b) => a + b, 0));
+  const start = depths();
+  for (let t = 0; t < 40; t += FRAME) snow.step(FRAME, 2, false);
+  const [home, list, line] = depths();
+  assert.equal(home, start[0]);
+  assert.ok(list > start[1] && line > start[2]);
+  // Laying the same ledges out again keeps their snow.
+  snow.setLedges(boxes);
+  assert.deepEqual(depths(), [home, list, line]);
 });

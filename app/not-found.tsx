@@ -15,7 +15,7 @@ export default function NotFound() {
       <main id="main" className={styles.main} tabIndex={-1}>
         <h1 className={styles.title}>Off the map</h1>
         <p className={styles.lede}>There is no path here. The trail picks up again back at the ridge.</p>
-        <a className={styles.back} href="/">
+        <a className={styles.back} href="/" data-ledge="">
           Back to the ridge
           <span aria-hidden="true">→</span>
         </a>
@@ -24,7 +24,7 @@ export default function NotFound() {
       <nav className={styles.way} aria-label="Sections">
         {STOPS.map(({ index, id, title }) => (
           <Fragment key={id}>
-            {index > 0 && <span className={styles.track} aria-hidden="true" />}
+            {index > 0 && <span className={styles.track} aria-hidden="true" data-track="" />}
             <a className={styles.wp} href={`/${stopHash(index)}`}>
               <i aria-hidden="true" />
               <span>{title}</span>

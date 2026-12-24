@@ -130,8 +130,18 @@
   transition: font-stretch .9s cubic-bezier(.2, .7, .2, 1);
 }
 .title { font-size: clamp(64px, 11vw, 132px); font-stretch: 112%; }
-/* Sits on the L, in whole scene pixels (4px each). */
-.hat { position: absolute; top: calc(.09em - 34px); left: -14px; width: 72px; height: 40px; pointer-events: none; }
+/* Sits on the L. The stem spans .065em to .242em and its top is at .097em; the brim is 15 of the hat's 18 columns and
+   centres on the stem, its last two rows over the top. The width snaps to whole hat pixels: 4px each at full size. */
+.hat {
+  --hat: .277em;
+  --hat: round(nearest, .277em, 18px);
+  position: absolute;
+  top: calc(.097em - var(--hat) * 8 / 18);
+  left: calc(.1535em - var(--hat) * 7.5 / 18);
+  width: var(--hat);
+  height: calc(var(--hat) * 10 / 18);
+  pointer-events: none;
+}
 .big:focus, .lede:focus { outline: none; }
 .big:focus-visible, .lede:focus-visible { outline: 2px solid var(--accent); outline-offset: 4px; }
 
