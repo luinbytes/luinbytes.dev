@@ -82,6 +82,36 @@ class ChristmasTests(unittest.TestCase):
         self.assertNotEqual(home.evaluate("el => el.style.cursor"), "grabbing")
         self.assertEqual(page.evaluate("getSelection().toString()"), "")
 
+    def test_snow_settles_on_the_repo_list_and_the_section_lines(self) -> None:
+        page = self.december(reduced_motion="reduce")
+        page.evaluate("location.hash = 'projects'")
+        expect(page.locator('[data-stop="2"]:not([inert])')).to_have_count(1)
+        home = page.locator("[data-home]")
+        for surface in (page.locator("[data-repos]"), page.locator("[data-track]").nth(1)):
+            box = surface.bounding_box()
+            page.mouse.move(box["x"] + 20, box["y"] - 60)
+            page.mouse.move(box["x"] + 20, box["y"] - 5)
+            page.mouse.move(box["x"] + 100, box["y"] - 5, steps=25)
+            page.evaluate(AT_REST)
+            cursors = set()
+            for x in range(int(box["x"]) + 60, int(box["x"]) + 280, 8):
+                page.mouse.move(x, box["y"] - 20)
+                cursors.add(home.evaluate("el => el.style.cursor"))
+            self.assertIn("grab", cursors)
+
+    def test_the_hat_sits_on_the_l_at_every_size(self) -> None:
+        # The L's stem spans .065em to .242em of the heading and its top is .097em down.
+        for width, height in ((1440, 900), (1024, 768), (390, 844)):
+            with self.subTest(width=width):
+                page = self.december(viewport={"width": width, "height": height})
+                heading = page.get_by_role("heading", name="Lu", exact=True)
+                em = heading.evaluate("el => parseFloat(getComputedStyle(el).fontSize)")
+                box, hat = heading.bounding_box(), page.locator("[data-hat]").bounding_box()
+                brim = hat["x"] + hat["width"] * 7.5 / 18
+                self.assertAlmostEqual(brim, box["x"] + em * 0.1535, delta=1.5)
+                top = box["y"] + em * 0.097
+                self.assertTrue(hat["y"] < top < hat["y"] + hat["height"])
+
     def test_a_finger_rolls_snow_without_changing_section(self) -> None:
         page = self.december(viewport={"width": 390, "height": 844}, has_touch=True, is_mobile=True)
         bar = page.locator('[data-stop="0"] button').bounding_box()
