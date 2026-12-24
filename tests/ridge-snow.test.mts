@@ -94,16 +94,35 @@ test("a ball rolled too big collapses back into a heap", () => {
   assert.ok(Math.max(...depth(snow)) > 4);
 });
 
-test("dropping one ball on another makes a snowman with the bigger ball below, and its head lifts off again", () => {
-  const { snow, roll, pick, drag, release, run } = world();
-  roll(30, 45);
-  roll(160, 130);
-  assert.equal(stacks(snow).length, 2);
-  const big = pick(1);
-  const small = stacks(snow)[0];
-  drag([[big.x, BASE - big.r[0]], [big.x, 30], [small.x, 30]]);
-  run(0.2);
-  release();
+/** A small ball on the left and a big one on the right, then ball `from` dropped onto the other. */
+function dropOnto(from: 0 | 1) {
+  const w = world();
+  w.roll(30, 34);
+  w.roll(160, 130);
+  assert.equal(stacks(w.snow).length, 2);
+  const [small, big] = stacks(w.snow);
+  assert.ok(big.r[0] > small.r[0] * 1.2, `${small.r[0]} and ${big.r[0]}`);
+  const dropped = w.pick(from);
+  const target = stacks(w.snow)[0];
+  w.drag([[dropped.x, BASE - dropped.r[0]], [dropped.x, 30], [target.x, 30]]);
+  w.run(0.2);
+  w.release();
+  return { ...w, small, big, target };
+}
+
+test("a big ball dropped on a smaller one squashes it into the snow", () => {
+  const { snow, run, big, target } = dropOnto(1);
+  const before = total(snow);
+  run(2);
+  const [left, ...rest] = stacks(snow);
+  assert.equal(rest.length, 0);
+  assert.deepEqual(left.r, big.r);
+  assert.ok(Math.abs(left.x - target.x) < 1);
+  assert.ok(total(snow) > before, "the small ball's snow is gone");
+});
+
+test("dropping a ball on a bigger one makes a snowman, and its head lifts off again", () => {
+  const { snow, run, pick } = dropOnto(0);
   run(2);
   const [man, ...rest] = stacks(snow);
   assert.equal(rest.length, 0);

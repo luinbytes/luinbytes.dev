@@ -26,6 +26,8 @@ const CRUMB_R = 2.2;
 const CRUMB_LIFE = 3;
 const MAX_STACK = 3;
 const MAX_STACKS = 9;
+/** A ball squashes one it lands on when it is bigger by more than this; two of about the same size still stack. */
+const CRUSH = 1.1;
 /** Balls in a snowman sink into each other a little. */
 const NEST = 0.8;
 const GRAVITY = 170;
@@ -218,15 +220,23 @@ export function createSnow(random: () => number = Math.random) {
       b.y += b.vy * h;
       b.spin += (b.vx * h) / b.r;
       for (const l of targets) {
-        for (const s of l.stacks) {
+        for (const s of [...l.stacks]) {
           const top = topOf(s);
           const topY = centreY(l, s, top);
-          // Coming down onto the top ball: it joins the snowman, the biggest ball settling lowest.
-          if (!b.tumbling && b.vy > 0 && b.y < topY && Math.abs(b.x - s.x) < Math.max(b.r, s.r[top]) && topY - b.y < (b.r + s.r[top]) * NEST + 1 && s.r.length < MAX_STACK && Math.abs(b.vx) < TOPPLE_SPEED * 2) {
-            s.r.push(b.r);
-            s.r.sort((p, q) => q - p);
-            s.v = 0;
-            return false;
+          // Coming down onto the top ball: it joins the snowman, or squashes a smaller ball and falls on.
+          if (!b.tumbling && b.vy > 0 && b.y < topY && Math.abs(b.x - s.x) < Math.max(b.r, s.r[top]) && topY - b.y < (b.r + s.r[top]) * NEST + 1 && Math.abs(b.vx) < TOPPLE_SPEED * 2) {
+            if (b.r > s.r[top] * CRUSH) {
+              crumble(l, s.x, topY, s.r.pop()!);
+              if (!s.r.length) remove(l.stacks, s);
+              b.vx *= 0.5;
+              b.vy *= 0.5;
+              continue;
+            }
+            if (s.r.length < MAX_STACK) {
+              s.r.push(b.r);
+              s.v = 0;
+              return false;
+            }
           }
           const hit = s.r.some((r, i) => Math.hypot(b.x - s.x, b.y - centreY(l, s, i)) < (r + b.r) * 0.8);
           if (hit && Math.abs(b.vx) > TOPPLE_SPEED) {
