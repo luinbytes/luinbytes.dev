@@ -1,7 +1,7 @@
 # luinbytes.dev
 
-Lu's personal site. The Ridge homepage uses a dithered mountain range to show
-GitHub activity and links to recent repositories and contact details.
+Lu's personal site. The homepage shows Lu's GitHub activity, recent
+repositories and contact links.
 
 Use the waypoints, arrow keys, or command palette to move between stops.
 The homepage follows the system colour and reduced-motion preferences. All

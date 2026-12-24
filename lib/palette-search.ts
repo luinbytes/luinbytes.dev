@@ -12,7 +12,7 @@ export type PaletteItem = SearchText & (
 
 const stopDescriptions = [
   "About Lu and his work on GitHub",
-  "Last 12 months of contributions, drawn as mountains",
+  "GitHub contributions from the last 12 months",
   "Repos by most recent push",
   "Where to find Lu",
 ];
