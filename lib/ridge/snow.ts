@@ -9,6 +9,9 @@ export const isChristmas = (at: Date) => at.getMonth() === 11 || (at.getMonth() 
 /** Snow settles this deep and no deeper; it starts at START. A crumbled ball heaps higher until it slides flat and packs down. */
 const MAX_DEPTH = 4;
 const START_DEPTH = 2.4;
+/** What one flake settles, as separate little falls so the snow spreads. More than it looks: real time would pile up too slowly. */
+const FLAKE_DEPTH = 2;
+const FLAKE_FALLS = 2;
 /** The steepest step between columns that holds without sliding. */
 const REPOSE = 0.6;
 /** What a rolling ball leaves behind it. */
@@ -294,7 +297,7 @@ export function createSnow(random: () => number = Math.random) {
           const top = base + 1 - depth[column - x];
           return column >= x && column < x + w && before <= top && f.y >= top;
         });
-        if (l) land(l, column - l.x, 2);
+        if (l) for (let n = 0; n < FLAKE_FALLS; n++) land(l, column - l.x, FLAKE_DEPTH);
         if (l || f.y > H) {
           f.y = -1;
           f.x = random() * W;
