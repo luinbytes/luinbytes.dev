@@ -25,10 +25,10 @@ export type SiteRoute = {
 
 const shareCard = {
   image: `${siteConfig.siteUrl}/share-cards/luinbytes-dev-ridge.png`,
-  imageAlt: "Lu over dithered mountains at dusk. A year of GitHub work, drawn as a mountain range.",
+  imageAlt: "Lu over dithered mountains at dusk. Linux, Android and Rust software.",
 };
 
-const description = "Lu builds Linux, Android and Rust software. A year of GitHub work, drawn as a mountain range.";
+const description = "Lu builds Linux, Android and Rust software. Projects, GitHub activity and contact links.";
 // Dusk background in dark mode, Dawn in light mode.
 const themeColor = { light: "#eadcea", dark: "#090122" };
 
