@@ -9,6 +9,8 @@
 }
 /* Above the canvas, which paints over the CSS backdrop once it draws. */
 .page > :not(.sky, .skip) { z-index: 1; }
+/* The mark's tap area reaches past the header, over <main>. */
+.page > .header { z-index: 2; }
 
 .sky {
   position: fixed;
@@ -80,7 +82,6 @@
   color: var(--ink);
   background: var(--glass);
   backdrop-filter: blur(16px);
-  -webkit-backdrop-filter: blur(16px);
   text-decoration: none;
   transition: border-color .2s;
 }
@@ -131,14 +132,12 @@
     border-radius: 8px;
     background: var(--glass);
     backdrop-filter: blur(12px);
-    -webkit-backdrop-filter: blur(12px);
   }
   .wp span {
     padding: 0 6px;
     border-radius: 6px;
     background: var(--glass);
     backdrop-filter: blur(12px);
-    -webkit-backdrop-filter: blur(12px);
   }
   .wp i { border-color: var(--ink); }
 }

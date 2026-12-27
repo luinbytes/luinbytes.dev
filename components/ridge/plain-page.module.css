@@ -22,6 +22,10 @@
 .skip:focus { top: 16px; }
 
 .mark {
+  /* The same 44px tall hit area as the home's. */
+  display: inline-block;
+  margin: -7px -10px;
+  padding: 7px 10px;
   color: var(--ink);
   font-size: 20px;
   font-weight: 700;
@@ -55,6 +59,7 @@
 .card p { margin: 0; color: var(--dim); line-height: 1.7; }
 .card > p { margin-bottom: 24px; }
 .card section + section { margin-top: 24px; }
+.card section p + p { margin-top: 12px; }
 .card h2 { margin: 0 0 6px; font-size: 16px; font-weight: 650; }
 .card a { color: var(--accent); text-underline-offset: 3px; }
 

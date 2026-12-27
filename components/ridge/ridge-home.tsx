@@ -14,6 +14,7 @@ import {
   boxesOverlap,
   createWheelGesture,
   number,
+  plural,
   pushedThisWeek,
   ridgeHeadline,
   shortDate,
@@ -41,7 +42,7 @@ const lightSchemeStore = mediaStore("(prefers-color-scheme: light)", false);
 
 const clamp01 = (v: number) => (v < 0 ? 0 : v > 1 ? 1 : v);
 const toStop = (i: number) => Math.max(0, Math.min(3, Math.round(i))) as StopIndex;
-const contributions = (n: number) => `${number.format(n)} contribution${n === 1 ? "" : "s"}`;
+const contributions = (n: number) => plural(n, "contribution");
 /** Arrow, page and Home/End keys step the week explorer; anything else is left to the page. */
 const WEEK_STEPS: Record<string, number> = { ArrowLeft: -1, ArrowDown: -1, ArrowRight: 1, ArrowUp: 1, PageDown: -4, PageUp: 4, Home: -Infinity, End: Infinity };
 /** A week can be picked while the camera is this close to Activity; the readout and marker fade out over READOUT_FADE. */
@@ -794,7 +795,7 @@ export function RidgeHome({ data }: { data: GithubData }) {
             <div><dt>Commits</dt><dd>{number.format(data.totals.commits)}</dd></div>
             <div><dt>Issues</dt><dd>{number.format(data.totals.issues)}</dd></div>
             <div><dt>Repos touched</dt><dd>{number.format(data.totals.reposTouched)}</dd></div>
-            <div><dt>Longest streak</dt><dd>{number.format(longestStreak(data.calendar.days))} days</dd></div>
+            <div><dt>Longest streak</dt><dd>{plural(longestStreak(data.calendar.days), "day")}</dd></div>
             <div><dt>Busiest day</dt><dd>{number.format(busiest.count)}, {shortDate(busiest.date)}</dd></div>
           </dl>
           {/* The range as a keyboard control: arrow keys step through the weeks and name each one. */}

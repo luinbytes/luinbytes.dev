@@ -200,7 +200,7 @@ export function createSnow(random: () => number = Math.random) {
       if (Math.abs(o.x - s.x) < room) s.x = o.x + (s.x < o.x ? -room : room);
     }
     const crowded = l.stacks.some((o) => Math.abs(o.x - s.x) < (o.r[0] + b.r) * 0.9);
-    if (crowded) return crumble(l, b.x, b.y, b.r);
+    if (crowded || s.x < l.x || s.x > l.x + l.w) return crumble(l, b.x, b.y, b.r);
     l.stacks.push(s);
   }
 

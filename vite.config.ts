@@ -11,7 +11,7 @@ function prerenderDevelopment(): Plugin {
       return () => server.middlewares.use(async (request, response, next) => {
         if (request.method !== "GET" || !request.headers.accept?.includes("text/html")) return next();
         const url = request.url ?? "/";
-        const pathname = new URL(url, "http://localhost").pathname;
+        const pathname = new URL(url.replace(/^\/+/, "/"), "http://localhost").pathname;
 
         try {
           const { renderPage, routeForPath } = await server.ssrLoadModule("/app/entry-server.tsx");
