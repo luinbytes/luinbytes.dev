@@ -4,17 +4,7 @@ Thanks for your interest! This is a personal portfolio, but suggestions and fixe
 
 ## Development Setup
 
-Use Node 22.
-
-```bash
-# Install dependencies
-npm ci
-
-# Start dev server
-npm run dev
-```
-
-Open [http://127.0.0.1:5173](http://127.0.0.1:5173)
+Follow [Development in the README](README.md#development).
 
 ## Making Changes
 

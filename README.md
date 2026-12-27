@@ -77,14 +77,14 @@ snapshot silently.
 ## Deployment
 
 Pushes to `master`, manual runs, and the daily schedule deploy the static export
-through GitHub Pages.
-Before the artifact build, deployment runs the dependency audit, lint, and unit
-tests, and the build job runs the production build. The production browser
-suite runs in `.github/workflows/checks.yml` on pull requests into `master` or
-`nightly` and on pushes to `nightly`. On pushes to `master` it runs in the
+through GitHub Pages. Before the artifact build, deployment runs the dependency
+audit, lint, and unit tests, and the build job runs the production build. On
+pull requests into `master` or `nightly` and on pushes to `nightly`,
+`.github/workflows/checks.yml` runs the same audit, lint and unit tests and the
+production browser suite. On pushes to `master` the browser suite runs in the
 Deploy workflow instead, as its own job, in parallel with the rest of the
-pipeline. Deployment depends on both the build and that browser job, so a
-failed or cancelled verification or browser suite prevents deployment.
+pipeline. Deployment depends on both the build and that browser job, so a failed
+or cancelled verification or browser suite prevents deployment.
 
 Verification and artifact build both check out the event's immutable
 `github.sha`, including when a branch advances during a run. Pull requests
@@ -119,49 +119,40 @@ PNG into the static export.
 
 ## Security and page loading
 
-Home, privacy, and the 404 page have separate HTML and client entries. Vite generates
-their stylesheet and preload links. Run `node scripts/measure-page-assets.mjs`
-after a build to inspect each page's initial uncompressed JavaScript and CSS.
+Home, privacy, and the 404 page have separate HTML entries. Home and the 404
+page also have a client script; privacy has none. Vite generates their
+stylesheet and preload links. Run `node scripts/measure-page-assets.mjs` after a
+build to inspect each page's initial uncompressed JavaScript and CSS.
 
-Each production page contains a meta Content Security Policy. The policy limits
-scripts, styles, and images to the same origin and connections to the same
-origin plus `https://api.github.com`. It blocks inline JavaScript and inline
-style elements and attributes, embedded frames, plugins, workers, media,
-manifests, and form submissions, and requires Trusted Types for script sinks
-such as `innerHTML`. Every page also carries
-`<meta name="referrer" content="no-referrer">`. The site loads no third-party
-scripts, styles, or fonts, so it needs no subresource integrity hashes.
-A meta policy cannot set `frame-ancestors`, so framing protection depends on
-the response headers below.
+Home, privacy, and the 404 page each contain a meta Content Security Policy and
+`<meta name="referrer" content="no-referrer">`. The static page
+`public/patter/privacy.html` has neither. The policy limits scripts, styles, and
+images to the same origin and connections to the same origin plus
+`https://api.github.com`. It blocks inline JavaScript and inline style elements
+and attributes, embedded frames, plugins, workers, media, manifests, and form
+submissions, and requires Trusted Types for script sinks such as `innerHTML`.
+The site loads no third-party scripts, styles, or fonts, so it needs no
+subresource integrity hashes. A meta policy cannot set `frame-ancestors`, so
+framing protection depends on the response headers below.
 
 The local preview sends the full CSP from `scripts/security-policy.mjs` plus
 `frame-ancestors 'none'`, `X-Frame-Options: DENY`,
 `X-Content-Type-Options: nosniff`, and `Referrer-Policy: no-referrer`.
 It runs over HTTP and sends no HSTS header.
 
-GitHub Pages serves the static export through Cloudflare. On 9 November 2026 at
-09:04:41 UTC, fresh public GET and HEAD samples for `/` and `/privacy` returned
-`Content-Security-Policy: frame-ancestors 'none'`, `X-Frame-Options: DENY`,
-`X-Content-Type-Options: nosniff`, and
-`Strict-Transport-Security: max-age=86400`. Both pages retained the full meta CSP.
-Production therefore has a response CSP limited to framing plus the full meta
-policy, while preview also sends the full policy as a response header.
-The QA report did not record production `Referrer-Policy`, so response header parity
-with preview's `no-referrer` is unverified. See the [dated public header evidence and policy
-differences](docs/security-headers.md) for earlier observations and coverage limits.
+GitHub Pages serves the static export through Cloudflare, which adds a response
+CSP, HSTS and four other security headers. [Public response headers](docs/security-headers.md)
+lists their values and how the preview differs.
 
-On 9 December 2026, `https://luinbytes.dev/` sent the same response security
-headers and no `Referrer-Policy`, `Permissions-Policy`, or cross-origin isolation
-headers. GitHub Pages reported `https_enforced: false` and no certificate for the
-custom domain. Cloudflare redirects visitors from HTTP to HTTPS, but the Pages
+On 9 December 2026, GitHub Pages reported `https_enforced: false` and no certificate
+for the custom domain. Cloudflare redirects visitors from HTTP to HTTPS, but the Pages
 origin answered plain HTTP for `luinbytes.dev` with 200 and its HTTPS certificate
 did not cover the domain, so the Cloudflare-to-GitHub hop may be unencrypted.
 These headers and that hop are configured in Cloudflare and GitHub Pages
 settings, not in this repository.
 
-Pull requests and pushes to `nightly` run dependency auditing, lint, unit tests,
-and the production browser suite. Deployment actions use pinned commits, and
-only the deployment job receives Pages write and identity-token permissions.
+Deployment actions use pinned commits, and only the deployment job receives Pages
+write and identity-token permissions.
 
 <p align="center">
   <a href="https://luinbytes.dev"><img src=".github/luinbytes-88x31.gif" width="88" height="31" alt="luinbytes.dev"></a>
