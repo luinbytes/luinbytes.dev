@@ -115,6 +115,7 @@ export function PaletteDialog({ initialQuery, onOpenChange, data, onGoStop, onOp
   }, [activeIndex, term]);
 
   function close() {
+    // Not left to the unmount: React drops events while it commits, so a focused week would miss its focus coming back.
     dialogRef.current?.close();
     onOpenChange(false);
   }

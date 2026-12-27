@@ -1,14 +1,15 @@
 import assert from "node:assert/strict";
+import { readFileSync } from "node:fs";
 import test from "node:test";
 
 import { TENT_W, FIRE_W, pitchCamp } from "../lib/ridge/camp.ts";
 import { createRidgeRenderer, type RidgeFrame } from "../lib/ridge/index.ts";
-import { DAWN, DUSK, discHeight, type Rgb } from "../lib/ridge/math.ts";
+import { DAWN, DUSK, discHeight, hexToRgb, type Rgb } from "../lib/ridge/math.ts";
 import { moonLit, moonPhase, skyAtTime } from "../lib/ridge/sky.ts";
 
 const WEEKS = Array.from({ length: 53 }, (_, i) => (i === 40 ? 500 : Math.round(40 + 30 * Math.sin(i * 0.7))));
 const at = (hour: number, minute = 0) => new Date(2026, 11, 23, hour, minute);
-const FIRE_CORE = [0xff, 0xd9, 0x8a];
+const FIRE_LOGS = [0x3a, 0x22, 0x30]; // only a fire has them; its core colour also lights the doorway
 
 function scene(width: number, height: number) {
   let data: Uint8ClampedArray = new Uint8ClampedArray();
@@ -28,6 +29,9 @@ const count = (data: Uint8ClampedArray, [r, g, b]: number[]) => {
   return n;
 };
 
+/** Not deepEqual: on a frame's worth of differing pixels its diff runs the machine out of memory. */
+const samePixels = (a: Uint8ClampedArray, b: Uint8ClampedArray) => Buffer.from(a).equals(Buffer.from(b));
+
 test("the sky is Dusk at sunset and Dawn at sunrise", () => {
   assert.equal(skyAtTime(at(18, 30), "dark").palette, DUSK);
   assert.equal(skyAtTime(at(6, 15), "light").palette, DAWN);
@@ -45,8 +49,10 @@ test("copy keeps its contrast against the sky at every hour", () => {
     const s = v / 255;
     return sum + [0.2126, 0.7152, 0.0722][i] * (s <= 0.04045 ? s / 12.92 : ((s + 0.055) / 1.055) ** 2.4);
   }, 0);
-  // --dim, the fainter copy colour, from app/globals.css.
-  for (const [scheme, dim] of [["dark", [0xcb, 0xc2, 0xe2]], ["light", [0x55, 0x44, 0x70]]] as const) {
+  // --dim, the fainter copy colour: Dusk's comes first in the stylesheet, then Dawn's.
+  const dims = [...readFileSync("app/globals.css", "utf8").matchAll(/--dim: (#[0-9a-f]{6});/g)].map(([, hex]) => hexToRgb(hex));
+  assert.equal(dims.length, 2);
+  for (const [scheme, dim] of [["dark", dims[0]], ["light", dims[1]]] as const) {
     for (let m = 0; m < 24 * 60; m += 15) {
       for (const [stop, colour] of skyAtTime(at(0, m), scheme).palette.sky) {
         const [a, b] = [luminance(dim), luminance(colour)].sort((x, y) => y - x);
@@ -77,7 +83,7 @@ test("a panning camera redraws the moving sun over the cached sky as a fresh ren
     for (const start of [0.5, 2.5]) {
       const cached = scene(width, height);
       for (let i = 0; i < 4; i++) cached.draw({ cam: start, t: 0, scheme: "dark", sky });
-      for (const cam of [start + 0.001, start + 0.0012, start + 0.002]) assert.deepEqual(cached.draw({ cam, t: 0, scheme: "dark", sky }), scene(width, height).draw({ cam, t: 0, scheme: "dark", sky }));
+      for (const cam of [start + 0.001, start + 0.0012, start + 0.002]) assert.ok(samePixels(cached.draw({ cam, t: 0, scheme: "dark", sky }), scene(width, height).draw({ cam, t: 0, scheme: "dark", sky })), `${width}x${height} cam ${cam}`);
     }
   }
 });
@@ -87,26 +93,25 @@ test("a new sky replaces the cached one", () => {
   const noon = { cam: 0, t: 0, scheme: "dark", sky: skyAtTime(at(12), "dark") } as const;
   for (let i = 0; i < 4; i++) s.draw(noon);
   const night = { ...noon, sky: skyAtTime(at(23), "dark") };
-  assert.deepEqual(s.draw(night), scene(400, 240).draw(night));
+  assert.ok(samePixels(s.draw(night), scene(400, 240).draw(night)));
 });
 
 test("tents never overlap or leave the screen, and narrow screens pitch fewer", () => {
-  for (const width of [80, 98, 256, 360, 640]) {
+  for (const [width, count] of [[80, 3], [98, 4], [256, 11], [360, 14], [640, 14]]) {
     const pitches = pitchCamp(14, width);
-    assert.ok(pitches.length > 0 && pitches.length <= 14);
+    assert.equal(pitches.length, count, `${width}`);
     const size = TENT_W + 1 + FIRE_W;
     pitches.forEach(({ x }, i) => {
       assert.ok(x >= 0 && x + size <= width, `${width}: tent ${i} at ${x}`);
       if (i) assert.ok(x >= pitches[i - 1].x + size, `${width}: tent ${i} overlaps`);
     });
   }
-  assert.equal(pitchCamp(14, 360).length, 14);
   assert.deepEqual(pitchCamp(0, 360), []);
 });
 
 test("only recently pushed repos burn a fire, and only on Projects", () => {
   const s = scene(1440, 900);
-  const fires = (cam: number) => count(s.draw({ cam, t: 0, scheme: "dark" }), FIRE_CORE);
+  const fires = (cam: number) => count(s.draw({ cam, t: 0, scheme: "dark" }), FIRE_LOGS);
   s.r.setCamp([{ colour: null, lit: false }, { colour: null, lit: false }], 0.78);
   assert.equal(fires(2), 0);
   s.r.setCamp([{ colour: null, lit: true }, { colour: null, lit: false }], 0.78);
@@ -126,8 +131,8 @@ test("a lit span changes only its own columns", () => {
   const lit = s.draw({ cam: 1, t: 0, scheme: "dark", span: { from: 0.4, to: 0.5, alpha: 1 } });
   const columns = new Set<number>();
   for (let i = 0; i < plain.length; i++) if (plain[i] !== lit[i]) columns.add((i >> 2) % 256);
-  assert.ok(columns.size > 0);
-  assert.ok(Math.min(...columns) >= Math.floor((0.4 * 0.9 + 0.05) * 256) && Math.max(...columns) <= Math.ceil((0.5 * 0.9 + 0.05) * 256));
+  // The span lies between screen fractions 0.41 and 0.5, so it lights every column from 104 to 128.
+  assert.deepEqual([Math.min(...columns), Math.max(...columns), columns.size], [104, 128, 25]);
 });
 
 test("no star shows through the sun", () => {

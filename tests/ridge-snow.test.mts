@@ -157,13 +157,14 @@ test("a ball let go of at rest drops where it is; a flung one flies on and knock
   drag([[body.x + 45, 46], [body.x + 15, 46]], 2);
   release();
   run(3);
-  assert.ok(stacks(snow).every((s) => s.r.length === 1), "the snowman still stands");
+  assert.deepEqual(stacks(snow).map((s) => s.r.length), [1, 1], "the snowman is not two loose balls");
 });
 
 test("everything comes to rest, so the page goes back to its idle frame rate", () => {
-  const { snow, roll, run } = world();
-  roll(40, 60);
-  run(3);
+  const { snow, drag, run } = world();
+  drag([[40, BASE], [60, BASE]]);
+  assert.equal(snow.busy(), true, "a coasting ball needs frames");
+  run(7);
   assert.equal(snow.busy(), false);
 });
 
