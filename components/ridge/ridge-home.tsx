@@ -5,7 +5,7 @@ import { useKeyboardHints } from "@/components/use-keyboard-hints";
 import { busiestDay, longestStreak, monthDays, monthTotals, relativeDay, weeklyTotals, type GithubData } from "@/lib/github-data";
 import { languageColors } from "@/lib/language-colors";
 import { PIXEL, TENT_H, createRidgeRenderer, createSkyClock, createSnow, hexToRgb, isChristmas, type RidgeRenderer } from "@/lib/ridge";
-import { easeTowards, smoothDamp } from "@/lib/ridge/math";
+import { clamp01, easeTowards, ridgeU, smoothDamp } from "@/lib/ridge/math";
 import { startLiveRepos } from "./live-repos";
 import { SantaHat } from "./santa-hat";
 import { createSnowPlay } from "./snow-play";
@@ -39,7 +39,6 @@ function mediaStore(query: string, serverValue: boolean) {
 const reducedMotionStore = mediaStore("(prefers-reduced-motion: reduce)", false);
 const lightSchemeStore = mediaStore("(prefers-color-scheme: light)", false);
 
-const clamp01 = (v: number) => (v < 0 ? 0 : v > 1 ? 1 : v);
 const toStop = (i: number) => Math.max(0, Math.min(3, Math.round(i))) as StopIndex;
 const contributions = (n: number) => `${number.format(n)} contribution${n === 1 ? "" : "s"}`;
 /** Arrow, page and Home/End keys step the week explorer; anything else is left to the page. */
@@ -51,7 +50,7 @@ const READOUT_FADE = 0.4;
 const MARKER_GLIDE = 100;
 const READOUT_TAU = 50;
 
-type Month = { key: string; label: string; total: number; week: number; from: number; to: number };
+type Month = { label: string; total: number; week: number; from: number; to: number };
 
 type Anim = {
   cam: number;
@@ -152,7 +151,7 @@ export function RidgeHome({ data }: { data: GithubData }) {
     const week = Math.floor(days.busiest / 7);
     weekRef.current = week;
     setWeek(week);
-    showMonthRef.current({ key, label: picked.label, total: picked.total, week, from: at(days.first), to: at(days.last + 1) });
+    showMonthRef.current({ label: picked.label, total: picked.total, week, from: at(days.first), to: at(days.last + 1) });
     anim.current.focusNext = () => graphRef.current;
     go(1);
   }, [data, go, weeks]);
@@ -486,7 +485,6 @@ export function RidgeHome({ data }: { data: GithubData }) {
       place();
     };
     refreshCampRef.current = () => {
-      if (!live) return;
       tent = -1;
       home.style.cursor = "";
       fitCamp();
@@ -646,7 +644,7 @@ export function RidgeHome({ data }: { data: GithubData }) {
       if (e.pointerType !== "touch") pointAtTent((e.target as Element | null)?.closest?.("a, button, ul, header, nav, dialog") ? -1 : tentUnder(e.clientX, e.clientY));
       if (!nearActivity()) return hideWeek();
       if ((e.target as Element | null)?.closest?.("a, button, h2, p, dl, header, nav, dialog")) return hideWeek();
-      const u = renderer.ridgeU(e.clientX / vw, a.cam);
+      const u = ridgeU(e.clientX / vw, a.cam);
       if (u < 0 || u > 1 || e.clientY < vh * 0.45) return hideWeek();
       const wi = Math.round(u * (weeks.length - 1));
       if (e.type === "pointerdown") {
@@ -749,8 +747,6 @@ export function RidgeHome({ data }: { data: GithubData }) {
   };
   const stopRef = (i: number) => (el: HTMLElement | null) => { stopRefs.current[i] = el; };
   const headingRef = (i: number) => (el: HTMLHeadingElement | null) => { headingRefs.current[i] = el; };
-  // Old links (#camp and friends) land on their stop in the static page; once mounted, the hash router redirects them.
-  const legacyAnchor = (i: StopIndex) => !ready && <span id={STOPS[i].legacy} />;
 
   return (
     <div ref={homeRef} className={styles.home} data-home="" data-scene="" data-ready={ready ? "" : undefined}>
@@ -773,7 +769,7 @@ export function RidgeHome({ data }: { data: GithubData }) {
 
       <main>
         <section id={STOPS[0].id} ref={stopRef(0)} className={`${styles.stop} ${styles.gut}`} data-stop="0" aria-label={STOPS[0].title}>
-          <h1 ref={headingRef(0)} className={`${styles.big} ${styles.hero}`} tabIndex={-1}>{legacyAnchor(0)}{now && isChristmas(now) && <SantaHat className={styles.hat} />}Lu</h1>
+          <h1 ref={headingRef(0)} className={`${styles.big} ${styles.hero}`} tabIndex={-1}>{now && isChristmas(now) && <SantaHat className={styles.hat} />}Lu</h1>
           <p className={styles.intro}>Writing Linux, Android and Rust software on GitHub as {data.login} since {data.since}.</p>
           <button ref={barRef} type="button" className={`${styles.glass} ${styles.bar}`} aria-keyshortcuts={shortcut?.aria} data-needs-js="" onClick={() => setPaletteOpen(true)}>
             <span className={styles.query}>Search projects, sections and months…</span>
@@ -786,7 +782,7 @@ export function RidgeHome({ data }: { data: GithubData }) {
 
         <section id={STOPS[1].id} ref={stopRef(1)} className={`${styles.stop} ${styles.gut}`} data-stop="1" aria-label={STOPS[1].title}>
           <h2 ref={headingRef(1)} className={styles.lede} tabIndex={-1}>
-            {legacyAnchor(1)}{headline.lead}<em>{headline.total}</em>{headline.rest}
+            {headline.lead}<em>{headline.total}</em>{headline.rest}
           </h2>
           <p id="activity-period" aria-hidden="true" className={`${styles.px} ${styles.period}`}>Last 12 months</p>
           <dl className={styles.stats} aria-labelledby="activity-period">
@@ -818,7 +814,7 @@ export function RidgeHome({ data }: { data: GithubData }) {
         <section id={STOPS[2].id} ref={stopRef(2)} className={`${styles.stop} ${styles.gut}`} data-stop="2" aria-label={STOPS[2].title}>
           <div className={styles.projects}>
             <div>
-              <h2 ref={headingRef(2)} className={`${styles.big} ${styles.title}`} tabIndex={-1}>{legacyAnchor(2)}{STOPS[2].title}</h2>
+              <h2 ref={headingRef(2)} className={`${styles.big} ${styles.title}`} tabIndex={-1}>{STOPS[2].title}</h2>
               <p className={`${styles.px} ${styles.sub}`}>Repos by most recent push.{ready && " Open one to read more."}</p>
               {ready && <p className={`${styles.px} ${styles.sub} ${styles.campHint}`}>Every tent is a repo. A lit fire means a push this week.</p>}
             </div>
@@ -850,7 +846,7 @@ export function RidgeHome({ data }: { data: GithubData }) {
                       // Static layout: no disclosure, every repo's details show.
                       <div className={styles.head}>{head}</div>
                     )}
-                    <div id={panel} className={styles.more} hidden={ready && !open} data-repo-panel="">
+                    <div id={panel} className={styles.more} hidden={ready && !open}>
                       <span className={styles.px}>
                         Pushed <time dateTime={repo.pushedAt}>{now ? relativeDay(repo.pushedAt, now) : shortDate(repo.pushedAt, true)}</time>
                       </span>
@@ -864,7 +860,7 @@ export function RidgeHome({ data }: { data: GithubData }) {
         </section>
 
         <section id={STOPS[3].id} ref={stopRef(3)} className={`${styles.stop} ${styles.gut}`} data-stop="3" aria-label={STOPS[3].title}>
-          <h2 ref={headingRef(3)} className={`${styles.big} ${styles.title}`} tabIndex={-1}>{legacyAnchor(3)}{STOPS[3].title}</h2>
+          <h2 ref={headingRef(3)} className={`${styles.big} ${styles.title}`} tabIndex={-1}>{STOPS[3].title}</h2>
           <p className={`${styles.px} ${styles.sub}`}>Where to find Lu.</p>
           <ul className={styles.links}>
             <li><span className={styles.px}>GitHub</span><a href={githubUrl} rel="me">github.com/{data.login}</a></li>

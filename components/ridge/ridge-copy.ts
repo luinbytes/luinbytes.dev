@@ -1,15 +1,12 @@
 import { monthTotals, type GithubData } from "../../lib/github-data.ts";
 
-/** `legacy` is the stop's id from the first Ridge draft; old links to it still land on the stop. */
 export const STOPS = [
-  { index: 0, id: "home", legacy: "arrival", title: "Home" },
-  { index: 1, id: "activity", legacy: "ridge", title: "Activity" },
-  { index: 2, id: "projects", legacy: "camp", title: "Projects" },
-  { index: 3, id: "contact", legacy: "signal", title: "Contact" },
+  { index: 0, id: "home", title: "Home" },
+  { index: 1, id: "activity", title: "Activity" },
+  { index: 2, id: "projects", title: "Projects" },
+  { index: 3, id: "contact", title: "Contact" },
 ] as const;
 export type StopIndex = (typeof STOPS)[number]["index"];
-
-const legacyHashes = new Map<string, StopIndex>(STOPS.map(({ index, legacy }) => [`#${legacy}`, index]));
 
 export const number = new Intl.NumberFormat("en-GB");
 
@@ -19,7 +16,7 @@ export const stopHash = (index: StopIndex) => `#${STOPS[index].id}`;
 export function stopFromHash(hash: string): StopIndex | null {
   if (hash === "" || hash === "#") return 0;
   const key = hash.toLowerCase();
-  return STOPS.find(({ index }) => stopHash(index) === key)?.index ?? legacyHashes.get(key) ?? null;
+  return STOPS.find(({ index }) => stopHash(index) === key)?.index ?? null;
 }
 
 const plural = (n: number, word: string) => `${number.format(n)} ${word}${n === 1 ? "" : "s"}`;

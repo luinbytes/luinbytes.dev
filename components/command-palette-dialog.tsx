@@ -56,7 +56,7 @@ function Preview({ item, showKeys }: { item: PaletteItem; showKeys: boolean }) {
           <h2>{item.title}</h2>
           <p>{item.subtitle}, {activeDays} active {activeDays === 1 ? "day" : "days"}</p>
           <div className={styles.cells} aria-hidden="true">
-            {days.map((count: number, day: number) => (
+            {days.map((count, day) => (
               <span key={day} style={count ? {
                 backgroundColor: "var(--accent)", opacity: 0.25 + 0.75 * Math.sqrt(count / max),
               } : undefined} />
@@ -95,7 +95,7 @@ export function PaletteDialog({ initialQuery, onOpenChange, data, onGoStop, onOp
     const months = monthTotals(data);
     return {
       source: buildPaletteItems(data.repos, months),
-      maxMonthTotal: Math.max(1, ...months.map((month: { total: number }) => month.total)),
+      maxMonthTotal: Math.max(1, ...months.map((month) => month.total)),
     };
   }, [data]);
   const { groups, count, term } = useMemo(() => searchPalette(source, query), [source, query]);

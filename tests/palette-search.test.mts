@@ -8,28 +8,20 @@ const months = Array.from({ length: 13 }, (_, index) => {
   const month = new Date(Date.UTC(2025, 11 + index, 1));
   const key = month.toISOString().slice(0, 7);
   const label = month.toLocaleDateString("en-GB", { month: "long", year: "numeric", timeZone: "UTC" });
-  const length = new Date(Date.UTC(2025, 12 + index, 0)).getUTCDate();
-  return { key, label, total: 1, days: Array.from({ length }, (_, day) => Number(day === 0)) };
+  return { key, label, total: 1, days: [] };
 });
 
-const fixture = {
-  generatedAt: "2026-12-31T12:00:00Z",
-  login: "luinbytes",
-  since: 2018,
-  calendar: { start: "2025-12-01", days: months.flatMap((month) => month.days) },
-  totals: { contributions: 13, commits: 13, pullRequests: 0, issues: 0, reposTouched: 4, publicRepos: 13 },
-  repos: [
-    { name: "probe", description: "A Spectra adapter in C++ [draft]" },
-    { name: "inspectra", description: "A visualizer" },
-    { name: "spectra", description: "A Rust tool" },
-    { name: "spectral-lab", description: "Another Rust tool" },
-    ...Array.from({ length: 9 }, (_, index) => ({ name: `repo-${index}`, description: "Contributions to inspectra" })),
-  ].map((repo) => ({
-    ...repo, language: "Rust", pushedAt: "2026-12-08", url: `https://github.com/luinbytes/${repo.name}`,
-  })),
-} satisfies GithubData;
+const repos = [
+  { name: "probe", description: "A Spectra adapter in C++ [draft]" },
+  { name: "inspectra", description: "A visualizer" },
+  { name: "spectra", description: "A Rust tool" },
+  { name: "spectral-lab", description: "Another Rust tool" },
+  ...Array.from({ length: 9 }, (_, index) => ({ name: `repo-${index}`, description: "Contributions to inspectra" })),
+].map((repo) => ({
+  ...repo, language: "Rust", pushedAt: "2026-12-08", url: `https://github.com/luinbytes/${repo.name}`,
+})) satisfies GithubData["repos"];
 
-const items = buildPaletteItems(fixture.repos, months);
+const items = buildPaletteItems(repos, months);
 
 test("ranks title prefixes, title substrings, then subtitle word prefixes", () => {
   const { groups, count } = searchPalette(items, "  SpEcTrA  ");

@@ -2,19 +2,16 @@
 
 import itertools
 import math
-import os
 import re
-import signal
 import subprocess
 import unittest
 from datetime import date, datetime, time, timedelta
 from pathlib import Path
 
-from playwright.sync_api import Page, expect, sync_playwright
+from playwright.sync_api import Page, expect
 
-from browser_test import (
-    GITHUB_API, LEGACY_HASHES, MAC_USER_AGENT, SNAPSHOT, fulfill_github, pin_sky, stub_github_api, test_port, wait_for_preview,
-)
+import browser_test
+from browser_test import GITHUB_API, MAC_USER_AGENT, SNAPSHOT, fulfill_github
 
 ANDROID_USER_AGENT = "Mozilla/5.0 (Linux; Android 15; Pixel 8) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/149.0.0.0 Mobile Safari/537.36"
 SHORT_VIEWPORTS = ((844, 390), (667, 375), (568, 320))
@@ -265,40 +262,10 @@ CHECK_CHROME_OVERLAP = """(end) => {
 
 
 class RidgeFixesTests(unittest.TestCase):
-    @classmethod
-    def setUpClass(cls) -> None:
-        port = test_port()
-        cls.base_url = f"http://127.0.0.1:{port}"
-        server = subprocess.Popen(
-            ["npm", "run", "preview", "--", "--host", "127.0.0.1", "--port", str(port)],
-            stdout=subprocess.PIPE,
-            stderr=subprocess.STDOUT,
-            start_new_session=True,
-        )
-        cls.addClassCleanup(server.stdout.close)
-        cls.addClassCleanup(cls.stop_preview, server)
-        wait_for_preview(server, cls.base_url)
-        playwright = sync_playwright().start()
-        cls.addClassCleanup(playwright.stop)
-        cls.browser = playwright.chromium.launch()
-        cls.addClassCleanup(cls.browser.close)
-
-    @staticmethod
-    def stop_preview(server: subprocess.Popen) -> None:
-        if server.poll() is None:
-            os.killpg(server.pid, signal.SIGTERM)
-            try:
-                server.wait(timeout=10)
-            except subprocess.TimeoutExpired:
-                os.killpg(server.pid, signal.SIGKILL)
-                server.wait(timeout=10)
-
-    def new_page(self, **options) -> Page:
-        page = self.browser.new_page(**options)
-        self.addCleanup(page.close)
-        stub_github_api(page)
-        pin_sky(page, options.get("color_scheme", "light"))
-        return page
+    # Borrowed through the module, so unittest does not collect that suite again from here.
+    setUpClass = browser_test.ProductionTests.__dict__["setUpClass"]
+    stop_preview = browser_test.ProductionTests.__dict__["stop_preview"]
+    new_page = browser_test.ProductionTests.new_page
 
     def clocked_page(self, **options) -> Page:
         page = self.new_page(**options)
@@ -821,7 +788,7 @@ class RidgeFixesTests(unittest.TestCase):
     def test_failed_script_leaves_a_static_readable_page(self) -> None:
         page = self.new_page()
         page.route(re.compile(r".*\.js(\?.*)?$"), lambda route: route.abort())
-        response = page.goto(f"{self.base_url}/#camp")
+        response = page.goto(f"{self.base_url}/#projects")
         self.assertEqual(response.status, 200)
         expect(page.locator("[data-home]:not([data-ready])")).to_have_count(1)
         sections = page.locator("main section")
@@ -1203,22 +1170,6 @@ class RidgeFixesTests(unittest.TestCase):
                     expect(mark).to_have_attribute("aria-hidden", "true")
                     self.assertEqual(page.evaluate("""() => [scrollX, scrollY,
                       ...[...document.querySelectorAll('[data-home], main section')].map((el) => el.scrollTop)]"""), [0] * 7)
-
-    # F8 2. Old fragment links land on their stop in the static page, and the mounted page drops the anchors.
-    def test_legacy_fragments_land_on_their_stop_without_javascript(self) -> None:
-        for index, legacy in enumerate(LEGACY_HASHES):
-            with self.subTest(fragment=legacy):
-                page = self.new_page(java_script_enabled=False)
-                response = page.goto(f"{self.base_url}/{legacy}")
-                self.assertEqual(response.status, 200)
-                expect(self.stop(page, index).get_by_role("heading")).to_be_in_viewport()
-                if index:
-                    self.assertGreater(page.evaluate("scrollY"), 0)
-                    expect(self.stop(page, index - 1).get_by_role("heading")).not_to_be_in_viewport()
-        page = self.new_page(reduced_motion="reduce")
-        self.goto_home(page)
-        for legacy in LEGACY_HASHES:
-            expect(page.locator(legacy)).to_have_count(0)
 
     # F8 3. Before mount the page claims only what a plain scrolling page does.
     def test_static_page_labels_and_copy_match_a_plain_page(self) -> None:

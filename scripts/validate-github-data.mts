@@ -1,10 +1,6 @@
-import { isUtcTimestamp, isValidRepoList } from "../lib/github-repos.ts";
+import { isRecord, isUtcTimestamp, isValidRepoList } from "../lib/github-repos.ts";
 
 const login = "luinbytes";
-
-function isRecord(value: unknown): value is Record<string, unknown> {
-  return typeof value === "object" && value !== null && !Array.isArray(value);
-}
 
 function isCount(value: unknown): value is number {
   return typeof value === "number" && Number.isSafeInteger(value) && value >= 0;
@@ -25,9 +21,9 @@ export function isValidGithubSnapshot(snapshot: unknown): boolean {
     || !Array.isArray(calendar.days) || calendar.days.length < 360 || calendar.days.length > 372
     || !isRecord(totals) || !isValidRepoList(repos, login)) return false;
 
-  const { contributions, commits, pullRequests, issues, reposTouched, publicRepos } = totals;
+  const { contributions, commits, pullRequests, issues, reposTouched } = totals;
   if (!isCount(contributions) || !isCount(commits) || !isCount(pullRequests) || !isCount(issues)
-    || !isCount(reposTouched) || !isCount(publicRepos)) return false;
+    || !isCount(reposTouched)) return false;
 
   let calendarTotal = 0;
   for (const count of calendar.days) {
@@ -38,6 +34,5 @@ export function isValidGithubSnapshot(snapshot: unknown): boolean {
   // GitHub's calendar total counts exactly the same contributions as its days.
   return contributions === calendarTotal
     && commits + pullRequests + issues <= contributions
-    && reposTouched <= commits
-    && publicRepos >= repos.length;
+    && reposTouched <= commits;
 }
