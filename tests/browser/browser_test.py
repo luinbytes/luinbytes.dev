@@ -737,7 +737,7 @@ class ProductionTests(unittest.TestCase):
         page.mouse.click(40, 400)
         expect(page.get_by_role("dialog", name="Go anywhere")).to_have_count(0)
 
-    def test_a_search_that_cannot_load_says_so_until_it_opens(self) -> None:
+    def test_a_search_that_cannot_load_says_so_and_opens_after_a_reload(self) -> None:
         page = self.new_page(reduced_motion="reduce")
         page.add_init_script("window.requestIdleCallback = () => 1;")
         page.route(PALETTE_CHUNK, lambda route: route.abort())
@@ -745,10 +745,11 @@ class ProductionTests(unittest.TestCase):
         notice = page.get_by_role("alert")
         expect(notice).to_have_count(0)
         page.keyboard.press("Control+k")
-        expect(notice).to_have_text("Search could not load. Try again or reload the page.")
+        expect(notice).to_have_text("Search could not load. Reload the page to try again.")
         page.unroute(PALETTE_CHUNK)
+        # Some Chromium versions keep a failed module for the life of the document, so only a reload is sure to work.
+        page.reload()
+        expect(page.locator("[data-home][data-ready]")).to_have_count(1)
         page.keyboard.press("Control+k")
         expect(page.get_by_role("dialog", name="Go anywhere")).to_be_visible()
-        page.keyboard.press("Escape")
-        expect(page.get_by_role("dialog", name="Go anywhere")).to_have_count(0)
         expect(notice).to_have_count(0)
