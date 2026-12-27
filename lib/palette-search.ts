@@ -27,7 +27,8 @@ export function buildPaletteItems(repos: GithubData["repos"], months: Month[]): 
     ...repos.map((repo): PaletteItem => ({
       kind: "repo", title: repo.name, subtitle: repo.description ?? "", repo,
     })),
-    ...months.map((month): PaletteItem => ({
+    // Newest first: the list cuts off its end.
+    ...[...months].reverse().map((month): PaletteItem => ({
       kind: "month", title: month.label, subtitle: plural(month.total, "contribution"), month,
     })),
   ];
