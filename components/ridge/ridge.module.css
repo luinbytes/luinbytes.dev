@@ -2,41 +2,15 @@
 .home {
   position: fixed;
   inset: 0;
-  overflow: hidden;
   /* Clip, not a scroll container: a fragment navigation or focus would otherwise scroll the landscape grid sideways. */
   overflow: clip;
   touch-action: manipulation;
   -webkit-tap-highlight-color: transparent;
 }
 
-.gut {
-  --gl: max(5vw, 16px, env(safe-area-inset-left, 0px));
-  --gr: max(5vw, 16px, env(safe-area-inset-right, 0px));
-  padding-left: var(--gl);
-  padding-right: var(--gr);
-}
+.gut { composes: gut from "./chrome.module.css"; }
 
-.skip {
-  position: fixed;
-  left: 16px;
-  top: -60px;
-  z-index: 20;
-  padding: 8px 14px;
-  border-radius: 8px;
-  color: var(--bg);
-  background: var(--ink);
-  text-decoration: none;
-}
-.skip:focus { top: 16px; }
-
-.sky {
-  position: fixed;
-  inset: 0;
-  display: block;
-  width: 100%;
-  height: 100%;
-  image-rendering: pixelated;
-}
+.sky { composes: sky from "./chrome.module.css"; }
 
 .sr {
   position: absolute;
@@ -47,10 +21,9 @@
   white-space: nowrap;
 }
 
-.px { color: var(--dim); font-size: 14px; font-stretch: 95%; }
+.px, .stats dt { color: var(--dim); font-size: 14px; font-stretch: 95%; }
 
 .num {
-  color: var(--ink);
   font-family: var(--font-num);
   font-size: 12px;
   letter-spacing: .06em;
@@ -64,14 +37,7 @@
   -webkit-backdrop-filter: blur(16px);
 }
 
-.kbd {
-  padding: 2px 7px;
-  border-radius: 5px;
-  color: var(--dim);
-  background: var(--line);
-  font-family: var(--font-num);
-  font-size: 11px;
-}
+.kbd { color: var(--dim); }
 
 .header {
   position: fixed;
@@ -85,23 +51,13 @@
   padding-top: calc(env(safe-area-inset-top, 0px) + 22px);
 }
 
-.mark {
-  /* A 44px tall hit area that leaves the header's layout as it was. */
-  margin: -7px -10px;
-  padding: 7px 10px;
-  color: var(--ink);
-  font-size: 20px;
-  font-weight: 700;
-  letter-spacing: -.03em;
-  text-decoration: none;
-}
+.mark { composes: mark from "./chrome.module.css"; }
 
 .stop {
   position: fixed;
   inset: 0;
   display: flex;
   flex-direction: column;
-  justify-content: flex-start;
   --pt: calc(env(safe-area-inset-top, 0px) + 92px);
   --pb: 110px;
   padding-top: var(--pt);
@@ -142,7 +98,6 @@
   height: calc(var(--hat) * 10 / 18);
   pointer-events: none;
 }
-.big:focus, .lede:focus { outline: none; }
 .big:focus-visible, .lede:focus-visible { outline: 2px solid var(--accent); outline-offset: 4px; }
 
 .intro { max-width: 34ch; margin: 18px 0 0; color: var(--dim); font-size: 16px; }
@@ -160,7 +115,6 @@
   height: 52px;
   margin: auto 0 0 calc(50% + (var(--gr) - var(--gl) - var(--w)) / 2);
   padding: 0 18px;
-  color: var(--ink);
   text-align: left;
 }
 .home[data-ready] .intro { margin-bottom: 18px; }
@@ -199,7 +153,6 @@
   padding: 10px 0;
   border-bottom: 1px solid var(--line);
 }
-.stats dt { color: var(--dim); font-size: 14px; font-stretch: 95%; }
 .stats dd { margin: 0; font-size: 22px; font-weight: 500; font-variant-numeric: tabular-nums; white-space: nowrap; }
 
 .projects {
@@ -272,7 +225,6 @@
   top: 0;
   left: 0;
   z-index: 3;
-  color: var(--ink);
   font-size: 14px;
   opacity: 0;
   pointer-events: none;
@@ -326,26 +278,11 @@
   color: var(--dim);
   font-size: 14px;
 }
-.wp {
-  display: flex;
-  align-items: center;
-  gap: 10px;
-  min-height: 44px;
-  color: var(--dim);
-  text-decoration: none;
-}
-.wp i {
-  display: block;
-  width: 10px;
-  height: 10px;
-  border: 1.5px solid var(--dim);
-  transform: rotate(45deg);
-  transition: background .3s;
-}
+.wp { composes: wp from "./chrome.module.css"; }
 .wp:hover i, .wp[aria-current] i { border-color: var(--ink); }
 .wp:hover span, .wp[aria-current] span { color: var(--ink); }
 .wp[aria-current] i { background: var(--ink); }
-.track { position: relative; flex: 1; height: 1px; margin: 0 16px; background: var(--line); }
+.track { composes: track from "./chrome.module.css"; }
 
 @media (max-width: 720px) {
   .projects { grid-template-columns: 1fr; gap: 16px; }
@@ -364,8 +301,6 @@
   }
   .list { max-height: 46vh; }
   .campHint { display: none; }
-  .wp { justify-content: center; min-width: 44px; }
-  .wp span { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); white-space: nowrap; }
 }
 
 /* Short desktops: Activity's copy needs about 660px at full size. A wider, height-capped lede and tighter stat rows keep it

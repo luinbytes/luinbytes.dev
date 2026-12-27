@@ -751,7 +751,7 @@ export function RidgeHome({ data }: { data: GithubData }) {
   return (
     <div ref={homeRef} className={styles.home} data-home="" data-scene="" data-ready={ready ? "" : undefined}>
       <a
-        className={styles.skip}
+        className="skip"
         href={stopHash(0)}
         onClick={(e) => { e.preventDefault(); headingRefs.current[stop]?.focus(); }}
       >

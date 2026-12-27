@@ -1,58 +1,27 @@
 /* The 404 page: the home's Ridge canvas (app/not-found-sky.ts) over the CSS backdrop from app/globals.css. */
 .page {
-  --gl: max(5vw, 16px, env(safe-area-inset-left, 0px));
-  --gr: max(5vw, 16px, env(safe-area-inset-right, 0px));
+  composes: gut from "./chrome.module.css";
   display: flex;
   flex-direction: column;
   min-height: 100dvh;
-  padding: 0 var(--gr) 0 var(--gl);
 }
 /* Above the canvas, which paints over the CSS backdrop once it draws. */
-.page > :not(.sky, .skip) { z-index: 1; }
+.page > :not(.sky, :global(.skip)) { z-index: 1; }
 
-.sky {
-  position: fixed;
-  inset: 0;
-  display: block;
-  width: 100%;
-  height: 100%;
-  image-rendering: pixelated;
-}
-
-.skip {
-  position: fixed;
-  left: 16px;
-  top: -60px;
-  z-index: 20;
-  padding: 8px 14px;
-  border-radius: 8px;
-  color: var(--bg);
-  background: var(--ink);
-  text-decoration: none;
-}
-.skip:focus { top: 16px; }
+.sky { composes: sky from "./chrome.module.css"; }
 
 .header {
-  position: relative;
   display: flex;
   align-items: center;
   justify-content: space-between;
   padding-top: calc(env(safe-area-inset-top, 0px) + 22px);
 }
 
-.mark {
-  margin: -7px -10px;
-  padding: 7px 10px;
-  color: var(--ink);
-  font-size: 20px;
-  font-weight: 700;
-  letter-spacing: -.03em;
-  text-decoration: none;
-}
+.mark { composes: mark from "./chrome.module.css"; }
 
 .num { font-family: var(--font-num); font-size: 12px; letter-spacing: .06em; }
 
-.main { position: relative; padding: 56px 0 48px; }
+.main { padding: 56px 0 48px; }
 .main:focus { outline: none; }
 
 .title {
@@ -77,7 +46,6 @@
   padding: 0 18px;
   border: 1px solid var(--line);
   border-radius: 12px;
-  color: var(--ink);
   background: var(--glass);
   backdrop-filter: blur(16px);
   -webkit-backdrop-filter: blur(16px);
@@ -90,37 +58,16 @@
 
 /* In the flow at the foot of the page, so short screens scroll to it instead of hiding the copy under it. */
 .way {
-  position: relative;
   display: flex;
   margin-top: auto;
   align-items: center;
   padding-bottom: calc(env(safe-area-inset-bottom, 0px) + 26px);
   font-size: 14px;
 }
-.wp {
-  display: flex;
-  align-items: center;
-  gap: 10px;
-  min-height: 44px;
-  color: var(--dim);
-  text-decoration: none;
-}
-.wp i {
-  display: block;
-  width: 10px;
-  height: 10px;
-  border: 1.5px solid var(--dim);
-  transform: rotate(45deg);
-  transition: background .3s;
-}
+.wp { composes: wp from "./chrome.module.css"; color: var(--dim); }
 .wp:hover { color: var(--ink); }
 .wp:hover i { border-color: var(--ink); background: var(--ink); }
-.track { flex: 1; height: 1px; margin: 0 16px; background: var(--line); }
-
-@media (max-width: 720px) {
-  .wp { justify-content: center; min-width: 44px; }
-  .wp span { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); white-space: nowrap; }
-}
+.track { composes: track from "./chrome.module.css"; }
 
 /* Dawn: the ranges are darker than the sky, so small text that can fall over them sits on light glass, as on the home. */
 @media (prefers-color-scheme: light) {

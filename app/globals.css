@@ -62,8 +62,8 @@ body {
   font: 16px/1.5 var(--font-sans);
   -webkit-font-smoothing: antialiased;
 }
-/* The Ridge backdrop: sky, sun and one range in plain CSS. On the home it sits under the canvas, shows until the canvas draws, and
-   stays if the canvas or the script never runs; the 404 page shows it alone. It lives here, not in the page's own stylesheet, so it survives that file failing too. */
+/* The Ridge backdrop: sky, sun and one range in plain CSS. On the home and the 404 page it sits under the canvas, shows until the
+   canvas draws, and stays if the canvas or the script never runs. It lives here, not in the page's own stylesheet, so it survives that file failing too. */
 body:has([data-scene])::before,
 body:has([data-scene])::after {
   position: fixed;
@@ -94,7 +94,17 @@ button { padding: 0; border: 0; color: inherit; background: none; font: inherit;
 a { color: inherit; }
 :where(a, button, input, [tabindex]):focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
 ::selection { color: var(--bg); background: var(--ink); }
+kbd { padding: 2px 7px; border-radius: 5px; background: var(--line); font-family: var(--font-num); font-size: 11px; }
 
-@media (prefers-reduced-motion: reduce) {
-  *, *::before, *::after { scroll-behavior: auto !important; }
+.skip {
+  position: fixed;
+  left: 16px;
+  top: -60px;
+  z-index: 20;
+  padding: 8px 14px;
+  border-radius: 8px;
+  color: var(--bg);
+  background: var(--ink);
+  text-decoration: none;
 }
+.skip:focus { top: 16px; }
