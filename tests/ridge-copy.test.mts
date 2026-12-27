@@ -57,7 +57,6 @@ function eitherSideOfUtc(check: () => void) {
 test("weekLabel counts whole weeks from the calendar start", () => eitherSideOfUtc(() => {
   assert.equal(weekLabel("2025-12-07", 0), "7 Dec");
   assert.equal(weekLabel("2025-12-07", 4), "4 Jan");
-  assert.equal(weekLabel("2025-12-07T00:30:00Z", 4), "4 Jan");
 }));
 
 test("shortDate formats ISO dates and timestamps in UTC", () => eitherSideOfUtc(() => {

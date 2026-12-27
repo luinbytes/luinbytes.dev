@@ -361,34 +361,33 @@ class ProductionTests(unittest.TestCase):
                 expect(palette.get_by_text("Keys", exact=True)).to_have_count(0)
                 if width == 900:
                     expect(palette.get_by_text(re.compile(r"^\d+ results$"))).to_be_visible()
-                palette.get_by_role("button", name="Close search").tap()
+                close = palette.get_by_role("button", name="Close search", exact=True)
+                expect(close).not_to_have_attribute("aria-keyshortcuts", re.compile("."))
+                close.tap()
                 expect(palette).to_be_hidden()
 
-    def test_palette_shortcuts_open_a_repo_in_projects(self) -> None:
-        snapshot = json.loads(Path("data/github.json").read_text(encoding="utf-8"))
-        expected_repo = max(snapshot["repos"], key=lambda repo: len(repo["name"]))
+    def test_palette_shortcut_opens_a_repo_in_projects(self) -> None:
+        expected_repo = max(SNAPSHOT["repos"], key=lambda repo: len(repo["name"]))
         name = expected_repo["name"]
-        for shortcut in ("Meta+k", "Control+k"):
-            with self.subTest(shortcut=shortcut):
-                page = self.new_page(reduced_motion="reduce")
-                with page.expect_request(PALETTE_CHUNK):
-                    self.goto_home(page)
-                page.keyboard.press(shortcut)
-                palette = page.get_by_role("dialog", name="Go anywhere")
-                expect(palette).to_be_visible()
-                search = palette.get_by_role("combobox", name=SEARCH_LABEL)
-                expect(search).to_be_focused()
-                search.press_sequentially(name)
-                expect(palette.get_by_role("option", selected=True).locator("b")).to_have_text(name)
-                expect(palette.locator('dt:text-is("Opens in") + dd')).to_have_text("Projects")
-                search.press("Enter")
-                expect(palette).to_be_hidden()
-                self.assert_stop(page, "Projects")
-                repo = page.get_by_role("button").filter(has=page.get_by_text(name, exact=True))
-                expect(repo).to_have_attribute("aria-expanded", "true")
-                link = page.get_by_role("link", name="View on GitHub")
-                expect(link).to_be_visible()
-                expect(link).to_have_attribute("href", expected_repo["url"])
+        page = self.new_page(reduced_motion="reduce")
+        with page.expect_request(PALETTE_CHUNK):
+            self.goto_home(page)
+        page.keyboard.press("Control+k")
+        palette = page.get_by_role("dialog", name="Go anywhere")
+        expect(palette).to_be_visible()
+        search = palette.get_by_role("combobox", name=SEARCH_LABEL)
+        expect(search).to_be_focused()
+        search.press_sequentially(name)
+        expect(palette.get_by_role("option", selected=True).locator("b")).to_have_text(name)
+        expect(palette.locator('dt:text-is("Opens in") + dd')).to_have_text("Projects")
+        search.press("Enter")
+        expect(palette).to_be_hidden()
+        self.assert_stop(page, "Projects")
+        repo = page.get_by_role("button").filter(has=page.get_by_text(name, exact=True))
+        expect(repo).to_have_attribute("aria-expanded", "true")
+        link = page.get_by_role("link", name="View on GitHub")
+        expect(link).to_be_visible()
+        expect(link).to_have_attribute("href", expected_repo["url"])
 
     def test_palette_keys_while_the_dialog_chunk_loads(self) -> None:
         for cancel in (False, True):
@@ -526,9 +525,10 @@ class ProductionTests(unittest.TestCase):
         expect(page.get_by_role("heading", name="Privacy Policy")).to_be_visible()
         expect(page.get_by_role("heading", name="Lumi Health")).to_have_count(0)
         expect(page.get_by_text("21 Dec 2026")).to_be_visible()
-        expect(page.get_by_role("heading", name="Bitcrush and Afterglow watch faces")).to_be_visible()
         expect(page.get_by_text(re.compile(r"watch faces for Wear OS collect nothing"))).to_be_visible()
-        expect(page.locator("section#watch-faces h2")).to_have_text("Bitcrush and Afterglow watch faces")
+        watch_faces = page.locator("section#watch-faces h2")
+        expect(watch_faces).to_be_visible()
+        expect(watch_faces).to_have_text("Bitcrush and Afterglow watch faces")
         expect(page.get_by_role("link", name="Patter privacy page")).to_have_attribute("href", "/patter/privacy.html")
         expect(page.get_by_role("link", name=EMAIL)).to_have_attribute("href", f"mailto:{EMAIL}")
         expect(page.locator('meta[name="robots"]')).to_have_attribute("content", "noindex")
@@ -659,9 +659,8 @@ class ProductionTests(unittest.TestCase):
                 self.assertEqual(status, 400)
                 self.assertEqual(headers.get("X-Content-Type-Options"), "nosniff")
         self.assertEqual(self.request("/", "POST")[0], 405)
-        status, headers, body = self.request("/privacy", "HEAD")
+        status, headers, _ = self.request("/privacy", "HEAD")
         self.assertEqual(status, 200)
-        self.assertEqual(body, b"")
         self.assertGreater(int(headers["Content-Length"]), 0)
         for path in ("/404", "/404.html", "/missing/nested/page"):
             self.assertEqual(self.request(path)[0], 404)

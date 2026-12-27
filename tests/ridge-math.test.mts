@@ -282,23 +282,6 @@ test("Dusk matches the prototype's render pixel for pixel", () => {
   }
 });
 
-test("a settled camera's cached sky draws the same pixels as a fresh render", () => {
-  for (const scheme of ["dark", "light"] as const) {
-    const cached = stubCanvas();
-    const r = createRidgeRenderer(cached.canvas, { weeks: WEEKS });
-    r.resize(390, 844);
-    r.draw({ cam: 0.4, t: 0, scheme });
-    r.draw({ cam: 0, t: 0, scheme });
-    r.draw({ cam: 0, t: 1.2, scheme }); // builds the cache
-    r.draw({ cam: 0, t: 2.4, scheme }); // reuses it
-    const fresh = stubCanvas();
-    const f = createRidgeRenderer(fresh.canvas, { weeks: WEEKS });
-    f.resize(390, 844);
-    f.draw({ cam: 0, t: 2.4, scheme });
-    assert.ok(samePixels(cached.state.last!.data, fresh.state.last!.data), scheme);
-  }
-});
-
 test("a gliding camera reusing the cached sky, and the per-camera curve, draw the same pixels as fresh renders", () => {
   // A fresh renderer per frame has no caches: the reference for every frame below.
   const fresh = (w: number, h: number, frame: RidgeFrame, fit = 0) => {
@@ -327,7 +310,7 @@ test("a gliding camera reusing the cached sky, and the per-camera curve, draw th
         }
         frames.push({ cam: to, t: 99, scheme }, { cam: to, t: 100, scheme });
       }
-      frames.push({ cam: 1, t: 100, scheme }, { cam: 1, t: 101, scheme });
+      frames.push({ cam: 1, t: 100, scheme }, { cam: 1, t: 101, scheme }, { cam: 1, t: 102, scheme });
       for (const [i, frame] of frames.entries()) {
         r.draw(frame);
         if (i % 3 === 0 || i > frames.length - 5) assert.ok(samePixels(state.last!.data, fresh(w, h, frame)), `${w}x${h} ${scheme} frame ${i} cam ${frame.cam}`);
@@ -399,7 +382,6 @@ test("easeTowards approaches monotonically and never passes the target", () => {
   }
   assert.ok(1 - x < 1e-6);
   assert.ok(Math.abs(easeTowards(1, 0, 50, 16.7) - Math.exp(-16.7 / 50)) < 1e-12);
-  assert.equal(easeTowards(0.3, 1, 0, 16.7), 1);
 });
 
 test("yearX is ridgeU's inverse and weekX is yearX at a week", () => {

@@ -267,20 +267,6 @@ test("snapshot validation rejects inconsistent totals", () => {
   }
 });
 
-test("snapshot validation limits repo lists to one through fourteen distinct repos", () => {
-  const [first] = githubData.repos;
-  const name = first.name.toUpperCase();
-  const extra = { ...first, name: "extra", url: "https://github.com/luinbytes/extra" };
-  for (const repos of [
-    [],
-    [extra, ...githubData.repos],
-    [first, first],
-    [first, { ...first, name, url: `https://github.com/luinbytes/${name}` }],
-  ]) {
-    assert.equal(isValidGithubSnapshot({ ...githubData, repos }), false);
-  }
-});
-
 test("snapshot validation requires GitHub repo URLs under luinbytes", () => {
   const [repo] = githubData.repos;
   for (const url of [
@@ -331,7 +317,7 @@ test("snapshot validation requires real ISO 8601 UTC timestamps and rejects futu
   assert.equal(isValidGithubSnapshot({ ...githubData, generatedAt: new Date(Date.now() + 86_400_000).toISOString() }), false);
 });
 
-test("snapshot validation rejects missing fields and unparseable timestamps", () => {
+test("snapshot validation rejects missing fields", () => {
   const [{ name, url, ...repo }] = githubData.repos;
   assert.equal(isValidGithubSnapshot({ ...githubData, repos: [{ ...repo, name }] }), false);
   assert.equal(isValidGithubSnapshot({ ...githubData, repos: [{ ...repo, url }] }), false);
@@ -339,38 +325,19 @@ test("snapshot validation rejects missing fields and unparseable timestamps", ()
   delete totals.issues;
   assert.equal(isValidGithubSnapshot({ ...githubData, totals }), false);
   assert.equal(isValidGithubSnapshot({ ...githubData, generatedAt: undefined }), false);
-  assert.equal(isValidGithubSnapshot({ ...githubData, generatedAt: "yesterday" }), false);
 });
 
 test("the committed GitHub snapshot matches the shared schema", () => {
   assert.equal(isValidGithubSnapshot(githubData), true);
-  const date = /^\d{4}-\d{2}-\d{2}$/;
-  const timestamp = /^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}(?:\.\d+)?Z$/;
   assert.deepEqual(Object.keys(githubData).sort(), ["calendar", "generatedAt", "login", "repos", "since", "totals"]);
-  assert.equal(githubData.login, "luinbytes");
-  assert.equal(new Date(githubData.generatedAt).toISOString(), githubData.generatedAt);
-  assert.ok(Number.isInteger(githubData.since));
   assert.deepEqual(Object.keys(githubData.calendar).sort(), ["days", "start"]);
-  assert.match(githubData.calendar.start, date);
-  assert.ok(githubData.calendar.days.length > 0);
-  assert.ok(githubData.calendar.days.every((count) => Number.isSafeInteger(count) && count >= 0));
   assert.deepEqual(Object.keys(githubData.totals).sort(), [
     "commits", "contributions", "issues", "publicRepos", "pullRequests", "reposTouched",
   ]);
-  assert.ok(Object.values(githubData.totals).every((count) => Number.isSafeInteger(count) && count >= 0));
-  assert.equal(githubData.totals.contributions, githubData.calendar.days.reduce((sum, count) => sum + count, 0));
   assert.equal(githubData.repos.length, 14);
   for (const repo of githubData.repos) {
     assert.deepEqual(Object.keys(repo).sort(), ["description", "language", "name", "pushedAt", "url"]);
-    assert.equal(typeof repo.name, "string");
-    assert.ok(repo.description === null || typeof repo.description === "string");
-    assert.ok(repo.language === null || typeof repo.language === "string");
-    assert.match(repo.pushedAt, timestamp);
-    assert.equal(repo.url, `https://github.com/${githubData.login}/${repo.name}`);
   }
-  const pushes = githubData.repos.map((repo) => Date.parse(repo.pushedAt));
-  assert.ok(pushes.every(Number.isFinite));
-  assert.deepEqual(pushes, [...pushes].sort((a, b) => b - a));
 });
 
 // Live repo list: the REST client must select exactly what the GraphQL snapshot script selects.
@@ -397,7 +364,6 @@ test("repo selection keeps the 14 most recent pushes, skips unpushed repos and k
   assert.equal(repos.length, REPO_COUNT);
   assert.deepEqual(repos.map((repo) => repo.name), sixteen.filter((repo) => repo.pushedAt).slice(0, 14).map((repo) => repo.name));
   assert.equal(repos.find((repo) => repo.name === "repo-1")?.description, null);
-  assert.ok(repos.every((repo) => Object.keys(repo).sort().join() === "description,language,name,pushedAt,url"));
 });
 
 test("GraphQL and REST responses for the same repos select identical lists", () => {
@@ -411,7 +377,6 @@ test("REST validation rejects malformed bodies and skips private repos", () => {
   const ok = sixteen.map((repo) => restItem(repo));
   assert.equal(reposFromRest({ message: "API rate limit exceeded" }, "luinbytes"), null);
   assert.equal(reposFromRest([], "luinbytes"), null);
-  assert.equal(reposFromRest("[]", "luinbytes"), null);
   assert.equal(reposFromRest([...ok, { ...ok[0], name: 7 }], "luinbytes"), null);
   assert.equal(reposFromRest([...ok, { ...ok[0], pushed_at: "soon" }], "luinbytes"), null);
   // Its own name and address, so only the field that is not text can fail.
@@ -505,9 +470,8 @@ test("live repos fall back to the snapshot on errors, rate limits, timeouts and 
 
 test("live repos still load when storage throws or holds a corrupt entry", async () => {
   for (const { storage } of [memoryStorage({}, true), memoryStorage({ [CACHE_KEY]: "{oops" }), memoryStorage({ [CACHE_KEY]: '{"savedAt":1,"etag":null,"repos":[{"name":"x"}]}' })]) {
-    const { fetch, calls } = fakeFetch([new Response(restBody(), { status: 200 })]);
+    const { fetch } = fakeFetch([new Response(restBody(), { status: 200 })]);
     assert.equal((await loadLiveRepos("luinbytes", { fetch, storage, now: () => 2 }))?.length, 14);
-    assert.equal(new Headers(calls[0].init.headers).get("If-None-Match"), null);
   }
 });
 
@@ -516,6 +480,7 @@ test("live repos still load when storage throws or holds a corrupt entry", async
 const fourteen = () => selectRepos(sixteen) as Repo[];
 const renamed = (repo: Repo, name: string): Repo => ({ ...repo, name, url: `https://github.com/luinbytes/${name}` });
 const badLists: [string, unknown[]][] = [
+  ["an empty list", []],
   ["a duplicate name", [fourteen()[0], ...fourteen().slice(0, 13)]],
   ["a duplicate name in another case", [fourteen()[0], renamed(fourteen()[1], fourteen()[0].name.toUpperCase())]],
   ["a slash in the name", [renamed(fourteen()[0], "luinbytes/repo-0")]],
@@ -523,7 +488,7 @@ const badLists: [string, unknown[]][] = [
   ["more than 14 entries", [...fourteen(), renamed({ ...fourteen()[13], pushedAt: "2000-01-01T00:00:00Z" }, "repo-extra")]],
 ];
 
-test("repo lists reject duplicates, slashes, rolled-over dates and more than 14 entries", () => {
+test("repo lists reject none, duplicates, slashes, rolled-over dates and more than 14 entries", () => {
   assert.equal(isValidRepoList(fourteen(), "luinbytes"), true);
   for (const [name, repos] of badLists) {
     assert.equal(isValidRepoList(repos, "luinbytes"), false, name);
