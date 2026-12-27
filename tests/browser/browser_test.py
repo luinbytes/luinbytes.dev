@@ -704,3 +704,47 @@ class ProductionTests(unittest.TestCase):
         self.goto_home(page)
         for name in ("Projects", "Contact"):
             expect(page.locator("main h2", has_text=name)).to_have_css("font-size", "99px")
+
+    def test_palette_marks_the_word_that_matched(self) -> None:
+        page = self.new_page(viewport={"width": 1280, "height": 800}, reduced_motion="reduce")
+        repo = {**SNAPSHOT["repos"][0], "name": "mixer", "description": "PipeWire + WirePlumber",
+                "url": "https://github.com/luinbytes/mixer"}
+        page.route(GITHUB_API, lambda route: fulfill_github(route, [repo]))
+        self.goto_home(page)
+        expect(page.locator("[data-repos='live']")).to_have_count(1)
+        page.keyboard.press("/")
+        page.get_by_role("combobox", name=SEARCH_LABEL).fill("wire")
+        mark = page.get_by_role("option", selected=True).locator("small mark")
+        expect(mark).to_have_text("Wire")
+        self.assertEqual(mark.evaluate("el => el.previousSibling.data"), "PipeWire + ")
+
+    def test_palette_closes_on_a_scrim_click_but_not_on_a_drag_out_of_the_panel(self) -> None:
+        page = self.new_page(viewport={"width": 1280, "height": 800}, reduced_motion="reduce")
+        self.goto_home(page)
+        page.keyboard.press("/")
+        search = page.get_by_role("combobox", name=SEARCH_LABEL)
+        search.fill("rust")
+        box = search.bounding_box()
+        page.mouse.move(box["x"] + 60, box["y"] + box["height"] / 2)
+        page.mouse.down()
+        page.mouse.move(40, box["y"] + box["height"] / 2, steps=4)
+        page.mouse.up()
+        expect(search).to_have_value("rust")
+        page.mouse.click(40, 400)
+        expect(page.get_by_role("dialog", name="Go anywhere")).to_have_count(0)
+
+    def test_a_search_that_cannot_load_says_so_until_it_opens(self) -> None:
+        page = self.new_page(reduced_motion="reduce")
+        page.add_init_script("window.requestIdleCallback = () => 1;")
+        page.route(PALETTE_CHUNK, lambda route: route.abort())
+        self.goto_home(page)
+        notice = page.get_by_role("alert")
+        expect(notice).to_have_count(0)
+        page.keyboard.press("Control+k")
+        expect(notice).to_have_text("Search could not load. Try again or reload the page.")
+        page.unroute(PALETTE_CHUNK)
+        page.keyboard.press("Control+k")
+        expect(page.get_by_role("dialog", name="Go anywhere")).to_be_visible()
+        page.keyboard.press("Escape")
+        expect(page.get_by_role("dialog", name="Go anywhere")).to_have_count(0)
+        expect(notice).to_have_count(0)

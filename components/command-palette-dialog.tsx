@@ -3,8 +3,8 @@ import { useId, useLayoutEffect, useMemo, useRef, useState, type KeyboardEvent }
 
 import { monthTotals, relativeDay, type GithubData } from "@/lib/github-data";
 import { languageColors } from "@/lib/language-colors";
-import { buildPaletteItems, searchPalette, type PaletteItem } from "@/lib/palette-search";
-import { STOPS, type StopIndex } from "./ridge/ridge-copy";
+import { buildPaletteItems, searchPalette, wordStart, type PaletteItem } from "@/lib/palette-search";
+import { STOPS, number, plural, type StopIndex } from "./ridge/ridge-copy";
 import { useKeyboardHints } from "./use-keyboard-hints";
 import styles from "./command-palette.module.css";
 
@@ -18,14 +18,12 @@ type PaletteDialogProps = {
 };
 
 const groupLabels = { stop: "Sections", repo: "Projects", month: "Months" };
-const number = new Intl.NumberFormat("en-GB");
 
 // Titles are unique within a kind, so this names an item across a data swap (the live repo list).
 const itemKey = (item: PaletteItem) => `${item.kind}:${item.title}`;
 
-function highlight(text: string, term: string) {
-  const start = term ? text.toLowerCase().indexOf(term) : -1;
-  if (start < 0) return text;
+function highlight(text: string, term: string, start = text.toLowerCase().indexOf(term)) {
+  if (!term || start < 0) return text;
   const end = start + term.length;
   return <>{text.slice(0, start)}<mark>{text.slice(start, end)}</mark>{text.slice(end)}</>;
 }
@@ -54,7 +52,7 @@ function Preview({ item, showKeys }: { item: PaletteItem; showKeys: boolean }) {
         <>
           <span className={styles.previewLabel}>Month</span>
           <h2>{item.title}</h2>
-          <p>{item.subtitle}, {activeDays} active {activeDays === 1 ? "day" : "days"}</p>
+          <p>{item.subtitle}, {plural(activeDays, "active day")}</p>
           <div className={styles.cells} aria-hidden="true">
             {days.map((count: number, day: number) => (
               <span key={day} style={count ? {
@@ -85,6 +83,7 @@ export function PaletteDialog({ initialQuery, onOpenChange, data, onGoStop, onOp
   const shortcut = useKeyboardHints();
   const dialogRef = useRef<HTMLDialogElement>(null);
   const inputRef = useRef<HTMLInputElement>(null);
+  const pressedScrim = useRef(false);
   const closeRef = useRef<HTMLButtonElement>(null);
   const selectedRef = useRef<HTMLDivElement>(null);
   const listId = useId();
@@ -162,7 +161,9 @@ export function PaletteDialog({ initialQuery, onOpenChange, data, onGoStop, onOp
       aria-label="Go anywhere"
       onKeyDown={handleKeyDown}
       onCancel={(event) => { event.preventDefault(); close(); }}
-      onClick={(event) => { if (event.target === event.currentTarget) close(); }}
+      // A drag that starts in the panel and ends on the scrim clicks the dialog too, so only a press on the scrim closes it.
+      onPointerDown={(event) => { pressedScrim.current = event.target === event.currentTarget; }}
+      onClick={(event) => { if (pressedScrim.current && event.target === event.currentTarget) close(); }}
     >
       <div className={styles.panel}>
         <div className={styles.searchRow}>
@@ -221,7 +222,7 @@ export function PaletteDialog({ initialQuery, onOpenChange, data, onGoStop, onOp
                         </span>
                         <b translate={item.kind === "repo" ? "no" : undefined}>{highlight(item.title, term)}</b>
                         {(item.kind !== "stop" || (term && !item.title.toLowerCase().includes(term))) && (
-                          <small>{highlight(item.subtitle, term)}</small>
+                          <small>{highlight(item.subtitle, term, item.subtitle.toLowerCase().search(wordStart(term)))}</small>
                         )}
                         <span className={styles.resultMeta}>
                           {item.kind === "stop" && <span className={styles.stopNumber} aria-hidden="true">0{item.index + 1}</span>}

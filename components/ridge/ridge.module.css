@@ -95,6 +95,22 @@
   text-decoration: none;
 }
 
+/* Shown between the mark and the section number when the search dialog's file fails to load. */
+.notice {
+  position: fixed;
+  top: calc(env(safe-area-inset-top, 0px) + 14px);
+  left: 50%;
+  z-index: 6;
+  width: max-content;
+  max-width: calc(100% - 140px);
+  margin: 0;
+  padding: 8px 14px;
+  background: var(--glass2);
+  font-size: 14px;
+  text-align: center;
+  translate: -50% 0;
+}
+
 .stop {
   position: fixed;
   inset: 0;
