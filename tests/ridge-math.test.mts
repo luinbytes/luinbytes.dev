@@ -41,6 +41,9 @@ function stubCanvas() {
   return { canvas: canvas as unknown as HTMLCanvasElement, state };
 }
 
+/** Not deepEqual: on a frame's worth of differing pixels its diff runs the machine out of memory. */
+const samePixels = (a: Uint8ClampedArray, b: Uint8ClampedArray) => Buffer.from(a).equals(Buffer.from(b));
+
 test("ridgeU maps the Ridge stop's screen span onto 0..1", () => {
   assert.ok(Math.abs(ridgeU(0.05, 1)) < 1e-12);
   assert.ok(Math.abs(ridgeU(0.95, 1) - 1) < 1e-12);
@@ -292,7 +295,7 @@ test("a settled camera's cached sky draws the same pixels as a fresh render", ()
     const f = createRidgeRenderer(fresh.canvas, { weeks: WEEKS });
     f.resize(390, 844);
     f.draw({ cam: 0, t: 2.4, scheme });
-    assert.deepEqual(cached.state.last!.data, fresh.state.last!.data, scheme);
+    assert.ok(samePixels(cached.state.last!.data, fresh.state.last!.data), scheme);
   }
 });
 
@@ -327,17 +330,17 @@ test("a gliding camera reusing the cached sky, and the per-camera curve, draw th
       frames.push({ cam: 1, t: 100, scheme }, { cam: 1, t: 101, scheme });
       for (const [i, frame] of frames.entries()) {
         r.draw(frame);
-        if (i % 3 === 0 || i > frames.length - 5) assert.deepEqual(state.last!.data, fresh(w, h, frame), `${w}x${h} ${scheme} frame ${i} cam ${frame.cam}`);
+        if (i % 3 === 0 || i > frames.length - 5) assert.ok(samePixels(state.last!.data, fresh(w, h, frame)), `${w}x${h} ${scheme} frame ${i} cam ${frame.cam}`);
       }
       // Lowering the summit at a settled camera redraws the front range from the new rise.
       r.fitSummitBelow(0.6);
       r.draw({ cam: 1, t: 101, scheme });
-      assert.deepEqual(state.last!.data, fresh(w, h, { cam: 1, t: 101, scheme }, 0.6), `${w}x${h} ${scheme} after fitSummitBelow`);
+      assert.ok(samePixels(state.last!.data, fresh(w, h, { cam: 1, t: 101, scheme }, 0.6)), `${w}x${h} ${scheme} after fitSummitBelow`);
       // A resize to a new shape at the same camera rebuilds the sky and curve for it.
       r.resize(h, w);
       r.draw({ cam: 1, t: 102, scheme });
       r.draw({ cam: 1, t: 103, scheme });
-      assert.deepEqual(state.last!.data, fresh(h, w, { cam: 1, t: 103, scheme }, 0.6), `${h}x${w} ${scheme} after resize`);
+      assert.ok(samePixels(state.last!.data, fresh(h, w, { cam: 1, t: 103, scheme }, 0.6)), `${h}x${w} ${scheme} after resize`);
     }
   }
 });
@@ -496,7 +499,7 @@ test("the marker dissolves through the Bayer matrix as it fades and leaves no tr
   r.draw({ cam: 1, t: 0, scheme: "dark" });
   const plain = state.last!.data.slice();
   r.draw({ cam: 1, t: 0, scheme: "dark", marker: { u: 0.5, alpha: 0 } });
-  assert.deepEqual(state.last!.data, plain);
+  assert.ok(samePixels(state.last!.data, plain));
   const changed = (alpha: number) => {
     r.draw({ cam: 1, t: 0, scheme: "dark", marker: { u: 0.5, alpha } });
     let n = 0;
@@ -518,7 +521,7 @@ test("the marker never lands in the cached sky", () => {
   // It stands on the summit, a crest high enough for the marker to overlap the sky.
   r.draw({ cam: 1, t: 0, scheme: "dark", marker: { u: 40 / 52, alpha: 1 } });
   r.draw({ cam: 1, t: 0, scheme: "dark", marker: { u: 40 / 52, alpha: 1 } });
-  assert.notDeepEqual(state.last!.data, plain);
+  assert.ok(!samePixels(state.last!.data, plain));
   r.draw({ cam: 1, t: 0, scheme: "dark" });
-  assert.deepEqual(state.last!.data, plain);
+  assert.ok(samePixels(state.last!.data, plain));
 });

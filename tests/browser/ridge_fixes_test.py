@@ -1511,18 +1511,19 @@ class RidgeFixesTests(unittest.TestCase):
         self.assertNotEqual(page.evaluate(READ_CANVAS), projects)
 
     def test_the_sky_follows_the_clock_without_animation(self) -> None:
+        day = date(2027, 6, 15)  # Outside the Christmas theme, whose snow would move on the repaint by itself.
         page = self.new_page(viewport={"width": 1440, "height": 900}, color_scheme="dark", reduced_motion="reduce")
-        page.clock.install(time=datetime.combine(date.today(), time(12, 0)))
+        page.clock.install(time=datetime.combine(day, time(12, 0)))
         self.goto_home(page)
         expect(page.locator("canvas[width][height]")).to_have_count(1)
         page.evaluate("async () => { await document.fonts.ready; }")
         # Frames now run only when the test steps the clock, so a repaint still queued from loading cannot land after the clock changes.
-        page.clock.pause_at(datetime.combine(date.today(), time(12, 10)))
+        page.clock.pause_at(datetime.combine(day, time(12, 10)))
         page.clock.run_for(1_000)
         noon = page.evaluate(READ_CANVAS)
         page.clock.run_for(1_000)
         self.assertEqual(page.evaluate(READ_CANVAS), noon)
-        page.clock.set_system_time(datetime.combine(date.today(), time(23, 0)))
+        page.clock.set_system_time(datetime.combine(day, time(23, 0)))
         self.assertEqual(page.evaluate(READ_CANVAS), noon)
         page.clock.run_for(61_000)
         self.assertNotEqual(page.evaluate(READ_CANVAS), noon)

@@ -301,7 +301,7 @@ test("snapshot validation requires GitHub repo URLs under luinbytes", () => {
 
 test("snapshot validation orders repos by descending push time and allows ties", () => {
   const [first, second] = githubData.repos;
-  assert.equal(isValidGithubSnapshot({ ...githubData, repos: [second, first] }), false);
+  assert.equal(isValidGithubSnapshot({ ...githubData, repos: [{ ...second, pushedAt: "2000-01-01T00:00:00Z" }, first] }), false);
   assert.equal(isValidGithubSnapshot({
     ...githubData,
     repos: [first, { ...second, pushedAt: first.pushedAt }],

@@ -66,7 +66,8 @@ class ChristmasTests(unittest.TestCase):
         self.assertLess(page.evaluate(SNOW_ABOVE_BAR), 5)  # at most a passing flake
         page.mouse.move(bar["x"] + 20, y)
         page.mouse.move(bar["x"] + 130, y, steps=30)
-        page.wait_for_function(f"({SNOW_ABOVE_BAR})() > 10")
+        # A function, not an expression: the site's policy refuses the eval that polling an expression takes.
+        page.wait_for_function(f"() => ({SNOW_ABOVE_BAR})() > 10")
         page.evaluate(AT_REST)
         # Find the resting ball by the cursor it gives, then carry it away.
         home = page.locator("[data-home]")

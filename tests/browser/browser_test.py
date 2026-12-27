@@ -402,7 +402,7 @@ class ProductionTests(unittest.TestCase):
                 };""")
                 page.goto(f"{self.base_url}/", wait_until="domcontentloaded")
                 expect(page.locator("[data-home][data-ready]")).to_have_count(1)
-                page.wait_for_function("typeof window.runIdle === 'function'")
+                page.wait_for_function("() => typeof window.runIdle === 'function'")
                 self.assertEqual(held, [])
                 with page.expect_request(PALETTE_CHUNK) as chunk:
                     page.evaluate("window.runIdle()")
@@ -674,6 +674,6 @@ class ProductionTests(unittest.TestCase):
             with tempfile.TemporaryDirectory(dir="out", prefix="boundary-") as exported:
                 link = Path(exported) / "escape.txt"
                 link.symlink_to(outside)
-                status, _, body = self.request("/" + str(link.relative_to(Path("out").resolve())))
+                status, _, body = self.request("/" + str(link.absolute().relative_to(Path("out").resolve())))
                 self.assertEqual(status, 403)
                 self.assertNotIn(b"outside-export-sentinel", body)

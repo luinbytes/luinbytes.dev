@@ -29,6 +29,9 @@ const count = (data: Uint8ClampedArray, [r, g, b]: number[]) => {
   return n;
 };
 
+/** Not deepEqual: on a frame's worth of differing pixels its diff runs the machine out of memory. */
+const samePixels = (a: Uint8ClampedArray, b: Uint8ClampedArray) => Buffer.from(a).equals(Buffer.from(b));
+
 test("the sky is Dusk at sunset and Dawn at sunrise", () => {
   assert.equal(skyAtTime(at(18, 30), "dark").palette, DUSK);
   assert.equal(skyAtTime(at(6, 15), "light").palette, DAWN);
@@ -80,7 +83,7 @@ test("a panning camera redraws the moving sun over the cached sky as a fresh ren
     for (const start of [0.5, 2.5]) {
       const cached = scene(width, height);
       for (let i = 0; i < 4; i++) cached.draw({ cam: start, t: 0, scheme: "dark", sky });
-      for (const cam of [start + 0.001, start + 0.0012, start + 0.002]) assert.deepEqual(cached.draw({ cam, t: 0, scheme: "dark", sky }), scene(width, height).draw({ cam, t: 0, scheme: "dark", sky }));
+      for (const cam of [start + 0.001, start + 0.0012, start + 0.002]) assert.ok(samePixels(cached.draw({ cam, t: 0, scheme: "dark", sky }), scene(width, height).draw({ cam, t: 0, scheme: "dark", sky })), `${width}x${height} cam ${cam}`);
     }
   }
 });
@@ -90,7 +93,7 @@ test("a new sky replaces the cached one", () => {
   const noon = { cam: 0, t: 0, scheme: "dark", sky: skyAtTime(at(12), "dark") } as const;
   for (let i = 0; i < 4; i++) s.draw(noon);
   const night = { ...noon, sky: skyAtTime(at(23), "dark") };
-  assert.deepEqual(s.draw(night), scene(400, 240).draw(night));
+  assert.ok(samePixels(s.draw(night), scene(400, 240).draw(night)));
 });
 
 test("tents never overlap or leave the screen, and narrow screens pitch fewer", () => {
