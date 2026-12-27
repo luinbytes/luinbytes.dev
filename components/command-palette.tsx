@@ -47,5 +47,5 @@ export function CommandPalette({ open, onOpenChange, ...props }: CommandPaletteP
 
   if (Dialog) return open ? <Dialog onOpenChange={onOpenChange} {...props} /> : null;
   // Hidden during a retry, so a second failure is announced again.
-  return failed && !open ? <p role="alert" className={`${styles.glass} ${styles.notice}`}>Search could not load. Try again or reload the page.</p> : null;
+  return failed && !open ? <p role="alert" className={`${styles.glass} ${styles.notice}`}>Search could not load. Reload the page to try again.</p> : null;
 }
