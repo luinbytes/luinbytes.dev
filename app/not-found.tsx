@@ -6,7 +6,7 @@ export default function NotFound() {
   return (
     <div className={styles.page} data-scene="">
       <canvas className={styles.sky} aria-hidden="true" data-sky="" />
-      <a className={styles.skip} href="#main">Skip to content</a>
+      <a className="skip" href="#main">Skip to content</a>
       <header className={styles.header}>
         <a className={styles.mark} href="/">Lu</a>
         <span className={styles.num}>404</span>

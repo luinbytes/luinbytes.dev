@@ -6,16 +6,16 @@ import { boxesOverlap, createWheelGesture, pushedThisWeek, ridgeHeadline, shortD
 
 const data = (start: string, days: number[]) => ({ calendar: { start, days } }) as GithubData;
 
-test("section hashes use plain names and accept legacy links", () => {
-  for (const [index, hash, legacy] of [
-    [0, "#home", "#arrival"],
-    [1, "#activity", "#ridge"],
-    [2, "#projects", "#Camp"],
-    [3, "#contact", "#signal"],
+test("section hashes use plain names in any case", () => {
+  for (const [index, hash] of [
+    [0, "#home"],
+    [1, "#activity"],
+    [2, "#projects"],
+    [3, "#contact"],
   ] as const) {
     assert.equal(stopHash(index), hash);
     assert.equal(stopFromHash(hash), index);
-    assert.equal(stopFromHash(legacy), index);
+    assert.equal(stopFromHash(hash.toUpperCase()), index);
   }
   assert.equal(stopFromHash(""), 0);
   assert.equal(stopFromHash("#"), 0);

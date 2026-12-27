@@ -6,7 +6,6 @@ import { delimiter, join } from "node:path";
 import test, { type TestContext } from "node:test";
 import {
   busiestDay,
-  currentMonth,
   githubData,
   longestStreak,
   monthDays,
@@ -25,7 +24,7 @@ function fixture(start: string, days: number[]): GithubData {
     login: "test",
     since: 2020,
     calendar: { start, days },
-    totals: { contributions: 0, commits: 0, pullRequests: 0, issues: 0, reposTouched: 0, publicRepos: 0 },
+    totals: { contributions: 0, commits: 0, pullRequests: 0, issues: 0, reposTouched: 0 },
     repos: [],
   };
 }
@@ -63,28 +62,15 @@ test("monthDays places a month and its busiest day in the calendar", () => {
   assert.equal(monthDays(months, "2024-02"), null);
 });
 
-test("currentMonth uses the last snapshot month and counts its zero days", () => {
-  assert.deepEqual(currentMonth(fixture("2024-02-28", [90, 90, 0, 6])), {
-    label: "March",
-    total: 6,
-    dayCount: 2,
-  });
-  assert.deepEqual(currentMonth(fixture("2024-03-12", [0, 0])), {
-    label: "March",
-    total: 0,
-    dayCount: 2,
-  });
-  assert.deepEqual(currentMonth(fixture("2024-03-01", [])), { label: "", total: 0, dayCount: 0 });
-});
-
 test("relativeDay uses local calendar days across a year boundary", () => {
+  const at = (year: number, month: number, day: number) => new Date(year, month, day, 12).toISOString();
   const now = new Date(2025, 0, 1, 23, 59);
-  assert.equal(relativeDay("2025-01-01", now), "today");
-  assert.equal(relativeDay("2024-12-31", now), "yesterday");
-  assert.equal(relativeDay("2024-12-30", now), "2 days ago");
-  assert.equal(relativeDay("2024-12-03", now), "29 days ago");
-  assert.equal(relativeDay("2024-12-02", now), "2 Dec");
-  assert.equal(relativeDay("2025-01-02", now), "2 Jan");
+  assert.equal(relativeDay(at(2025, 0, 1), now), "today");
+  assert.equal(relativeDay(at(2024, 11, 31), now), "yesterday");
+  assert.equal(relativeDay(at(2024, 11, 30), now), "2 days ago");
+  assert.equal(relativeDay(at(2024, 11, 3), now), "29 days ago");
+  assert.equal(relativeDay(at(2024, 11, 2), now), "2 Dec");
+  assert.equal(relativeDay(at(2025, 0, 2), now), "2 Jan");
 });
 
 /** Puts TZ back once a test that changes it is over. */
@@ -146,7 +132,7 @@ test("the snapshot fetcher retains the 14 most recent pushes and rejects noncons
   const user = {
     login: "luinbytes",
     createdAt: "2018-01-01T00:00:00Z",
-    repositories: { totalCount: nodes.length, pageInfo: { hasNextPage: false }, nodes },
+    repositories: { nodes },
     contributionsCollection: {
       totalCommitContributions: 0,
       totalPullRequestContributions: 0,
@@ -223,7 +209,6 @@ test("snapshot validation accepts calendars of 360 through 372 days", () => {
     const snapshot = fixture("2024-02-29", Array.from({ length }, () => 0));
     snapshot.login = "luinbytes";
     snapshot.repos = githubData.repos.slice(0, 1);
-    snapshot.totals.publicRepos = 1;
     assert.equal(isValidGithubSnapshot(snapshot), true);
   }
 });
@@ -261,7 +246,6 @@ test("snapshot validation rejects inconsistent totals", () => {
     { contributions: totals.contributions - 1 },
     { commits: totals.contributions },
     { reposTouched: totals.commits + 1 },
-    { publicRepos: githubData.repos.length - 1 },
   ]) {
     assert.equal(isValidGithubSnapshot({ ...githubData, totals: { ...totals, ...change } }), false);
   }
@@ -332,7 +316,7 @@ test("the committed GitHub snapshot matches the shared schema", () => {
   assert.deepEqual(Object.keys(githubData).sort(), ["calendar", "generatedAt", "login", "repos", "since", "totals"]);
   assert.deepEqual(Object.keys(githubData.calendar).sort(), ["days", "start"]);
   assert.deepEqual(Object.keys(githubData.totals).sort(), [
-    "commits", "contributions", "issues", "publicRepos", "pullRequests", "reposTouched",
+    "commits", "contributions", "issues", "pullRequests", "reposTouched",
   ]);
   assert.equal(githubData.repos.length, 14);
   for (const repo of githubData.repos) {
@@ -492,7 +476,7 @@ test("repo lists reject none, duplicates, slashes, rolled-over dates and more th
   assert.equal(isValidRepoList(fourteen(), "luinbytes"), true);
   for (const [name, repos] of badLists) {
     assert.equal(isValidRepoList(repos, "luinbytes"), false, name);
-    assert.equal(isValidGithubSnapshot({ ...githubData, repos, totals: { ...githubData.totals, publicRepos: 99 } }), false, `snapshot: ${name}`);
+    assert.equal(isValidGithubSnapshot({ ...githubData, repos }), false, `snapshot: ${name}`);
   }
 });
 

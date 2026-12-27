@@ -19,7 +19,6 @@ from playwright.sync_api import Page, expect, sync_playwright
 
 
 STOPS = ("Home", "Activity", "Projects", "Contact")
-LEGACY_HASHES = ("#arrival", "#ridge", "#camp", "#signal")
 SEARCH_LABEL = "Search projects, sections and months"
 PALETTE_CHUNK = re.compile(r"/assets/command-palette-dialog-[^/]+\.js$")
 MAC_USER_AGENT = "Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) Chrome/149.0.0.0 Safari/537.36"
@@ -78,7 +77,7 @@ def test_port() -> int:
 
 
 def wait_for_preview(server: subprocess.Popen, base_url: str) -> None:
-    ready = f"Ready in 0ms at {base_url}".encode()
+    ready = f"Ready at {base_url}".encode()
     output = b""
     deadline = time.monotonic() + 15
     while ready not in output:
@@ -275,20 +274,19 @@ class ProductionTests(unittest.TestCase):
         self.assertEqual(navigations, [])
 
     def test_each_stop_has_a_direct_hash_link(self) -> None:
-        for name, legacy in zip(STOPS, LEGACY_HASHES):
-            for fragment in (f"#{name.lower()}", legacy):
-                with self.subTest(fragment=fragment):
-                    page = self.new_page(reduced_motion="reduce")
-                    self.goto_home(page, fragment)
-                    self.assert_stop(page, name)
+        for name in STOPS:
+            with self.subTest(stop=name):
+                page = self.new_page(reduced_motion="reduce")
+                self.goto_home(page, f"#{name.lower()}")
+                self.assert_stop(page, name)
 
-    def test_legacy_hashes_are_replaced_in_browser_history(self) -> None:
+    def test_mixed_case_hashes_are_replaced_in_browser_history(self) -> None:
         page = self.new_page(reduced_motion="reduce")
-        self.goto_home(page, "#arrival")
+        self.goto_home(page, "#Home")
         self.assert_stop(page, "Home")
-        for legacy, name in (("#ridge", "Activity"), ("#Camp", "Projects"), ("#signal", "Contact")):
-            with self.subTest(legacy=legacy):
-                page.evaluate("(hash) => { window.location.hash = hash; }", legacy)
+        for name in ("Activity", "Projects", "Contact"):
+            with self.subTest(stop=name):
+                page.evaluate("(hash) => { window.location.hash = hash; }", f"#{name}")
                 self.assert_stop(page, name)
         for name in ("Projects", "Activity", "Home"):
             page.go_back()
@@ -524,7 +522,7 @@ class ProductionTests(unittest.TestCase):
         expect(page).to_have_title("Privacy Policy | Lu")
         expect(page.get_by_role("heading", name="Privacy Policy")).to_be_visible()
         expect(page.get_by_role("heading", name="Lumi Health")).to_have_count(0)
-        expect(page.get_by_text("21 Dec 2026")).to_be_visible()
+        expect(page.get_by_text("27 Dec 2026")).to_be_visible()
         expect(page.get_by_text(re.compile(r"watch faces for Wear OS collect nothing"))).to_be_visible()
         watch_faces = page.locator("section#watch-faces h2")
         expect(watch_faces).to_be_visible()
@@ -676,3 +674,89 @@ class ProductionTests(unittest.TestCase):
                 status, _, body = self.request("/" + str(link.absolute().relative_to(Path("out").resolve())))
                 self.assertEqual(status, 403)
                 self.assertNotIn(b"outside-export-sentinel", body)
+
+    def test_preview_keeps_the_path_after_a_double_slash(self) -> None:
+        status, _, body = self.request("//privacy")
+        self.assertEqual(status, 200)
+        self.assertTrue(b"<title>Privacy Policy | Lu</title>" in body)
+        self.assertEqual(self.request("//missing")[0], 404)
+
+    def test_patter_privacy_page_keeps_its_styles_under_the_policy(self) -> None:
+        page = self.new_page()
+        errors = []
+        page.on("console", lambda message: errors.append(message.text) if message.type == "error" else None)
+        page.goto(f"{self.base_url}/patter/privacy.html")
+        expect(page.get_by_role("heading", name="Patter Privacy Policy")).to_be_visible()
+        # 42em at the default 16px.
+        expect(page.locator("body")).to_have_css("max-width", "672px")
+        self.assertEqual(errors, [])
+
+    def test_home_links_outside_the_home_take_a_44px_tap(self) -> None:
+        page = self.new_page(viewport={"width": 390, "height": 844}, is_mobile=True, has_touch=True)
+        for path in ("/privacy", "/missing"):
+            with self.subTest(path=path):
+                page.goto(f"{self.base_url}{path}")
+                link = page.get_by_role("link", name="Lu", exact=True)
+                self.assertGreaterEqual(link.bounding_box()["height"], 44)
+                self.assertTrue(link.evaluate("""el => {
+                    const { left, right, top, bottom } = el.getBoundingClientRect();
+                    return [top + 1, bottom - 1].every(y => document.elementFromPoint((left + right) / 2, y) === el);
+                }"""))
+
+    def test_glass_blurs_what_is_behind_it(self) -> None:
+        page = self.new_page(color_scheme="light")
+        page.goto(f"{self.base_url}/missing")
+        expect(page.get_by_role("link", name="Back to the ridge")).to_have_css("backdrop-filter", "blur(16px)")
+        self.goto_home(page)
+        expect(page.locator("[data-tip]")).to_have_css("backdrop-filter", "blur(16px)")
+        expect(page.locator("nav a span").first).to_have_css("backdrop-filter", "blur(12px)")
+
+    def test_section_titles_share_one_size_cap_on_short_wide_screens(self) -> None:
+        page = self.new_page(viewport={"width": 1280, "height": 450}, reduced_motion="reduce")
+        self.goto_home(page)
+        for name in ("Projects", "Contact"):
+            expect(page.locator("main h2", has_text=name)).to_have_css("font-size", "99px")
+
+    def test_palette_marks_the_word_that_matched(self) -> None:
+        page = self.new_page(viewport={"width": 1280, "height": 800}, reduced_motion="reduce")
+        repo = {**SNAPSHOT["repos"][0], "name": "mixer", "description": "PipeWire + WirePlumber",
+                "url": "https://github.com/luinbytes/mixer"}
+        page.route(GITHUB_API, lambda route: fulfill_github(route, [repo]))
+        self.goto_home(page)
+        expect(page.locator("[data-repos='live']")).to_have_count(1)
+        page.keyboard.press("/")
+        page.get_by_role("combobox", name=SEARCH_LABEL).fill("wire")
+        mark = page.get_by_role("option", selected=True).locator("small mark")
+        expect(mark).to_have_text("Wire")
+        self.assertEqual(mark.evaluate("el => el.previousSibling.data"), "PipeWire + ")
+
+    def test_palette_closes_on_a_scrim_click_but_not_on_a_drag_out_of_the_panel(self) -> None:
+        page = self.new_page(viewport={"width": 1280, "height": 800}, reduced_motion="reduce")
+        self.goto_home(page)
+        page.keyboard.press("/")
+        search = page.get_by_role("combobox", name=SEARCH_LABEL)
+        search.fill("rust")
+        box = search.bounding_box()
+        page.mouse.move(box["x"] + 60, box["y"] + box["height"] / 2)
+        page.mouse.down()
+        page.mouse.move(40, box["y"] + box["height"] / 2, steps=4)
+        page.mouse.up()
+        expect(search).to_have_value("rust")
+        page.mouse.click(40, 400)
+        expect(page.get_by_role("dialog", name="Go anywhere")).to_have_count(0)
+
+    def test_a_search_that_cannot_load_says_so_until_it_opens(self) -> None:
+        page = self.new_page(reduced_motion="reduce")
+        page.add_init_script("window.requestIdleCallback = () => 1;")
+        page.route(PALETTE_CHUNK, lambda route: route.abort())
+        self.goto_home(page)
+        notice = page.get_by_role("alert")
+        expect(notice).to_have_count(0)
+        page.keyboard.press("Control+k")
+        expect(notice).to_have_text("Search could not load. Try again or reload the page.")
+        page.unroute(PALETTE_CHUNK)
+        page.keyboard.press("Control+k")
+        expect(page.get_by_role("dialog", name="Go anywhere")).to_be_visible()
+        page.keyboard.press("Escape")
+        expect(page.get_by_role("dialog", name="Go anywhere")).to_have_count(0)
+        expect(notice).to_have_count(0)

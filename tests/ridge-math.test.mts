@@ -1,7 +1,6 @@
 import assert from "node:assert/strict";
 import test from "node:test";
 import {
-  BAYER,
   DAWN,
   DUSK,
   MIN_RISE,
@@ -10,17 +9,14 @@ import {
   easeTowards,
   hexToRgb,
   noise,
-  quantise,
   ridgeTop,
   ridgeU,
   smoothDamp,
   sunHeight,
-  weekX,
   yearX,
   type Rgb,
 } from "../lib/ridge/math.ts";
 import { createRidgeRenderer, type RidgeFrame } from "../lib/ridge/index.ts";
-import { pack } from "../lib/ridge/renderer.ts";
 
 // 53 weeks with a single biggest week at index 40.
 const WEEKS = Array.from({ length: 53 }, (_, i) => (i === 40 ? 500 : Math.round(40 + 30 * Math.sin(i * 0.7))));
@@ -105,7 +101,7 @@ test("summit sits on the drawn crest when the biggest week is at the year's edge
     const s = r.summit(cam);
     assert.equal(s.week, 52);
     // The exact week position (unsnapped, so the label glides with the camera), on the drawn range's own height there.
-    assert.ok(Math.abs(s.x - weekX(createRidgeShape(weeks), 52, cam)) < 1e-12, "summit x is its week");
+    assert.ok(Math.abs(s.x - yearX(1, cam)) < 1e-12, "summit x is its week");
     const drawn = prototypeFrontTop(weeks, 1024, 640, s.x * W, cam, t);
     assert.ok(Math.abs(s.y - drawn) < 1e-12, `cam ${cam} t ${t}: summit ${s.y} vs drawn ${drawn}`);
     // The leader (1 CSS px either side of x, as the label flips) reaches the first front-range row drawn in the very column it crosses.
@@ -328,19 +324,8 @@ test("a gliding camera reusing the cached sky, and the per-camera curve, draw th
   }
 });
 
-test("pack matches quantise channel by channel", () => {
-  for (const v of [0, 9.99, 10, 117.3, 245, 255]) {
-    for (const th of [-0.5, 0, 0.484375]) {
-      const word = pack(v, v / 2, 255 - v, th * 34);
-      assert.deepEqual([word & 255, (word >>> 8) & 255, (word >>> 16) & 255, word >>> 24], [quantise(v, th), quantise(v / 2, th), quantise(255 - v, th), 255].map(Math.abs)); // quantise can give -0
-    }
-  }
-});
-
-test("hexToRgb and Bayer thresholds", () => {
+test("hexToRgb reads each channel", () => {
   assert.deepEqual(hexToRgb("#090122"), [9, 1, 34]);
-  assert.equal(BAYER.length, 64);
-  assert.ok(Math.min(...BAYER) === -0.5 && Math.max(...BAYER) < 0.5);
 });
 
 test("smoothDamp glides to the target without overshoot or reversal at any frame rate", () => {
@@ -384,11 +369,9 @@ test("easeTowards approaches monotonically and never passes the target", () => {
   assert.ok(Math.abs(easeTowards(1, 0, 50, 16.7) - Math.exp(-16.7 / 50)) < 1e-12);
 });
 
-test("yearX is ridgeU's inverse and weekX is yearX at a week", () => {
-  const shape = createRidgeShape(WEEKS);
+test("yearX is ridgeU's inverse", () => {
   for (const cam of [0.8, 1, 1.3]) {
     for (const u of [0, 0.37, 1]) assert.ok(Math.abs(ridgeU(yearX(u, cam), cam) - u) < 1e-12);
-    assert.equal(weekX(shape, 26, cam), yearX(26 / 52, cam));
   }
 });
 
@@ -437,12 +420,11 @@ test("the hover marker is a pixel diamond centred on the drawn crest, in either 
   }
 });
 
-test("crestAt snaps to the drawn column, or follows u exactly, and crest is crestAt at a week", () => {
+test("crestAt snaps to the drawn column, or follows u exactly", () => {
   const { canvas } = stubCanvas();
   const r = createRidgeRenderer(canvas, { weeks: WEEKS });
   r.resize(1024, 640);
   r.draw({ cam: 1, t: 0, scheme: "dark" });
-  assert.deepEqual(r.crest(17, 1.02), r.crestAt(17 / 52, 1.02));
   const exact = r.crestAt(0.4321, 1, true);
   assert.equal(exact.x, yearX(0.4321, 1));
   assert.ok(Math.abs(exact.y - ridgeTop(createRidgeShape(WEEKS).level(0.4321))) < 1e-12);

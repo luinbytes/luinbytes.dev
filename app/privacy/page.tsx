@@ -3,13 +3,13 @@ import styles from "@/components/ridge/plain-page.module.css";
 export default function PrivacyPage() {
   return (
     <div className={styles.page}>
-      <a className={styles.skip} href="#main">Skip to content</a>
+      <a className="skip" href="#main">Skip to content</a>
       <a className={styles.mark} href="/">Lu</a>
       <main id="main" className={styles.main} tabIndex={-1}>
         <article>
           <h1 className={styles.title}>Privacy Policy</h1>
           <p className={styles.updated}>
-            Last updated <time dateTime="2026-12-21">21 Dec 2026</time>
+            Last updated <time dateTime="2026-12-27">27 Dec 2026</time>
           </p>
 
           <div className={styles.card}>
@@ -48,8 +48,9 @@ export default function PrivacyPage() {
                 luinbytes.dev sets no cookies and has no analytics. To show the
                 Projects list, your browser asks GitHub's public API for Lu's repos,
                 so GitHub sees that request like any other visit. The result is kept
-                in your browser's session storage for ten minutes and is never sent
-                to Lu.
+                in your browser's session storage until you close the tab, and reused
+                for ten minutes before your browser asks again. It is never sent to
+                Lu.
               </p>
             </section>
 

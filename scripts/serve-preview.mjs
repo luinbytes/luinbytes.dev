@@ -39,7 +39,7 @@ const server = createServer(async (request, response) => {
   }
   let pathname;
   try {
-    pathname = decodeURIComponent(new URL(request.url, "http://localhost").pathname);
+    pathname = decodeURIComponent(new URL(request.url.replace(/^\/+/, "/"), "http://localhost").pathname);
   } catch {
     response.writeHead(400).end();
     return;
@@ -80,4 +80,4 @@ server.on("error", (error) => {
   console.error(error.message);
   process.exitCode = 1;
 });
-server.listen(port, host, () => console.log(`Ready in 0ms at http://${host}:${port}`));
+server.listen(port, host, () => console.log(`Ready at http://${host}:${port}`));

@@ -8,12 +8,8 @@ type RouteMetadata = {
   title: string;
   socialTitle: string;
   description: string;
-  socialDescription: string;
   canonical: string;
-  image: string;
-  imageAlt: string;
   noindex?: boolean;
-  themeColor?: { light: string; dark: string };
 };
 
 export type SiteRoute = {
@@ -36,10 +32,7 @@ const homeMetadata: RouteMetadata = {
   title: "Lu",
   socialTitle: "Lu",
   description,
-  socialDescription: description,
   canonical: siteConfig.siteUrl,
-  ...shareCard,
-  themeColor,
 };
 
 const notFoundRoute: SiteRoute = {
@@ -48,8 +41,6 @@ const notFoundRoute: SiteRoute = {
   Component: NotFound,
   metadata: { ...homeMetadata, title: "Not found | Lu", noindex: true },
 };
-
-const privacyDescription = "Privacy policy for Lu's personal software on luinbytes.dev.";
 
 export const siteRoutes: readonly SiteRoute[] = [
   { path: "/", output: "index.html", Component: Home, metadata: homeMetadata },
@@ -60,11 +51,8 @@ export const siteRoutes: readonly SiteRoute[] = [
     metadata: {
       title: "Privacy Policy | Lu",
       socialTitle: "Privacy Policy",
-      description: privacyDescription,
-      socialDescription: privacyDescription,
+      description: "Privacy policy for Lu's personal software on luinbytes.dev.",
       canonical: `${siteConfig.siteUrl}/privacy`,
-      ...shareCard,
-      themeColor,
       noindex: true,
     },
   },
@@ -84,29 +72,27 @@ export function RouteHead({ route }: { route: SiteRoute }) {
       <title>{metadata.title}</title>
       <meta name="description" content={metadata.description} />
       <meta name="color-scheme" content="light dark" />
-      {metadata.themeColor && <>
-        <meta name="theme-color" media="(prefers-color-scheme: light)" content={metadata.themeColor.light} />
-        <meta name="theme-color" media="(prefers-color-scheme: dark)" content={metadata.themeColor.dark} />
-      </>}
+      <meta name="theme-color" media="(prefers-color-scheme: light)" content={themeColor.light} />
+      <meta name="theme-color" media="(prefers-color-scheme: dark)" content={themeColor.dark} />
       {metadata.noindex && <meta name="robots" content="noindex" />}
       <link rel="canonical" href={metadata.canonical} />
       <meta property="og:type" content="website" />
       <meta property="og:locale" content="en_GB" />
       <meta property="og:url" content={metadata.canonical} />
       <meta property="og:title" content={metadata.socialTitle} />
-      <meta property="og:description" content={metadata.socialDescription} />
+      <meta property="og:description" content={metadata.description} />
       <meta property="og:site_name" content="Luinbytes" />
-      <meta property="og:image" content={metadata.image} />
+      <meta property="og:image" content={shareCard.image} />
       <meta property="og:image:width" content="1200" />
       <meta property="og:image:height" content="630" />
       <meta property="og:image:type" content="image/png" />
-      <meta property="og:image:alt" content={metadata.imageAlt} />
+      <meta property="og:image:alt" content={shareCard.imageAlt} />
       <meta name="twitter:card" content="summary_large_image" />
       <meta name="twitter:title" content={metadata.socialTitle} />
-      <meta name="twitter:description" content={metadata.socialDescription} />
+      <meta name="twitter:description" content={metadata.description} />
       <meta name="twitter:creator" content="@x6c75" />
-      <meta name="twitter:image" content={metadata.image} />
-      <meta name="twitter:image:alt" content={metadata.imageAlt} />
+      <meta name="twitter:image" content={shareCard.image} />
+      <meta name="twitter:image:alt" content={shareCard.imageAlt} />
     </>
   );
 }

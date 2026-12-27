@@ -1,7 +1,7 @@
 // The sky at the visitor's local time: a palette blended between the day's four looks, and the sun or moon on its arc.
 // The colour scheme still picks light or dark, so the copy stays readable at every hour. No canvas or DOM here.
 
-import { DAWN, DUSK, clamp01, hexToRgb, type Rgb, type RidgePalette, type RidgeScheme } from "./math.ts";
+import { DAWN, DUSK, hexToRgb, mix, type RidgePalette, type RidgeScheme } from "./math.ts";
 
 export interface RidgeSky {
   palette: RidgePalette;
@@ -53,8 +53,6 @@ const DAY_PLAN = [
 const SUN_UP = 5.5;
 const SUN_DOWN = 19.5;
 
-const mix = (a: Rgb, b: Rgb, t: number): Rgb => [a[0] + (b[0] - a[0]) * t, a[1] + (b[1] - a[1]) * t, a[2] + (b[2] - a[2]) * t];
-
 function blendPalettes(a: RidgePalette, b: RidgePalette, t: number): RidgePalette {
   if (a === b || t <= 0) return a;
   if (t >= 1) return b;
@@ -89,7 +87,7 @@ export function skyAtTime(at: Date, scheme: RidgeScheme): RidgeSky {
   while (hour > DAY_PLAN[i][0]) i++;
   const [from, a] = DAY_PLAN[i - 1];
   const [to, b] = DAY_PLAN[i];
-  const palette = blendPalettes(a[scheme], b[scheme], clamp01((hour - from) / (to - from)));
+  const palette = blendPalettes(a[scheme], b[scheme], (hour - from) / (to - from));
 
   const sunUp = hour >= SUN_UP && hour < SUN_DOWN;
   const across = sunUp

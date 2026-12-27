@@ -23,6 +23,9 @@ export const hexToRgb = (hex: string): Rgb => [1, 3, 5].map((i) => parseInt(hex.
 
 export const clamp01 = (t: number) => (t < 0 ? 0 : t > 1 ? 1 : t);
 
+export const WHITE: Rgb = [255, 255, 255];
+export const mix = (a: Rgb, b: Rgb, t: number): Rgb => [a[0] + (b[0] - a[0]) * t, a[1] + (b[1] - a[1]) * t, a[2] + (b[2] - a[2]) * t];
+
 export interface RidgePalette {
   /** Vertical gradient stops, top (0) to bottom (1). */
   sky: ReadonlyArray<readonly [number, Rgb]>;
@@ -69,10 +72,8 @@ export const DAWN: RidgePalette = {
   stars: 0,
 };
 
-export const PALETTES: Record<RidgeScheme, RidgePalette> = { dark: DUSK, light: DAWN };
-
 /** Sky gradient colour at vertical fraction `ty`, written into `out`. */
-export function skyAt(ty: number, out: Float64Array | number[], offset = 0, stops = DUSK.sky) {
+export function skyAt(ty: number, out: Float64Array, offset: number, stops: RidgePalette["sky"]) {
   let c: Rgb = stops[stops.length - 1][1];
   let a: Rgb = c;
   let t = 0;
@@ -148,36 +149,27 @@ export const ridgeU = (fx: number, cam: number) => (fx + cam - 1 - 0.05) / 0.9;
 /** Screen fraction of year position `u` (0..1, fractional between weeks); the inverse of `ridgeU`. */
 export const yearX = (u: number, cam: number) => u * 0.9 + 0.05 - (cam - 1);
 
-/** Screen fraction of week `week`'s column on the front range. */
-export const weekX = (shape: RidgeShape, week: number, cam: number) => yearX(shape.count > 1 ? week / (shape.count - 1) : 0, cam);
-
 /** How much the weekly curve replaces the procedural range at year position `u`: 1 across the year, easing to 0 just past either end. */
 export const ridgeBlend = (u: number) => (u > -0.08 && u < 1.08 ? Math.min(1, Math.min(u + 0.08, 1.08 - u) / 0.12) : 0);
 
 /** The drawn front-range top at screen fraction `fx`: the procedural top `rough` blended into the weekly curve. */
-export function frontTop(shape: RidgeShape, fx: number, cam: number, rough: number, rise = RIDGE_RISE) {
+export function frontTop(shape: RidgeShape, fx: number, cam: number, rough: number, rise: number) {
   const u = ridgeU(fx, cam);
   const e = ridgeBlend(u);
   return e ? rough + (ridgeTop(shape.level(clamp01(u)), rise) - rough) * e : rough;
 }
 
+export const MIN_RISE = 0.12;
 /**
  * The rise that keeps the summit at or below viewport fraction `minY` (never above the default, never flatter than MIN_RISE).
  * `u`, `rough` and `blend` are the year position, procedural top and blend weight in the summit's column, as `frontTop` draws them.
  */
-export const MIN_RISE = 0.12;
-export function riseForSummitBelow(shape: RidgeShape, minY: number, u = shape.count > 1 ? shape.peak / (shape.count - 1) : 0, rough = RIDGE_BASELINE, blend = 1) {
+export function riseForSummitBelow(shape: RidgeShape, minY: number, u: number, rough: number, blend: number) {
   const level = shape.level(clamp01(u));
   const top = (rise: number) => rough + (ridgeTop(level, rise) - rough) * blend;
   if (!level || !blend || top(RIDGE_RISE) >= minY) return RIDGE_RISE;
   return Math.max(MIN_RISE, (RIDGE_BASELINE - rough - (minY - rough) / blend) / level);
 }
-
-/** Dithered channel snapped to steps of 20 (both schemes). */
-export const quantise = (v: number, th: number) => {
-  const q = Math.round((v + th * 34) / 20) * 20;
-  return q < 0 ? 0 : q > 255 ? 255 : q;
-};
 
 /**
  * One step of a critically damped spring (Game Programming Gems 4, 8.1) from `current` towards `target`.

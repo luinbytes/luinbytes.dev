@@ -4,7 +4,7 @@ import test from "node:test";
 
 import { TENT_W, FIRE_W, pitchCamp } from "../lib/ridge/camp.ts";
 import { createRidgeRenderer, type RidgeFrame } from "../lib/ridge/index.ts";
-import { DAWN, DUSK, hexToRgb, type Rgb } from "../lib/ridge/math.ts";
+import { DAWN, DUSK, discHeight, hexToRgb, type Rgb } from "../lib/ridge/math.ts";
 import { moonLit, moonPhase, skyAtTime } from "../lib/ridge/sky.ts";
 
 const WEEKS = Array.from({ length: 53 }, (_, i) => (i === 40 ? 500 : Math.round(40 + 30 * Math.sin(i * 0.7))));
@@ -133,4 +133,19 @@ test("a lit span changes only its own columns", () => {
   for (let i = 0; i < plain.length; i++) if (plain[i] !== lit[i]) columns.add((i >> 2) % 256);
   // The span lies between screen fractions 0.41 and 0.5, so it lights every column from 104 to 128.
   assert.deepEqual([Math.min(...columns), Math.max(...columns), columns.size], [104, 128, 25]);
+});
+
+test("no star shows through the sun", () => {
+  const [width, height] = [1920, 1080];
+  const W = width / 4;
+  for (const [hour, minute] of [[8, 0], [17, 0], [17, 15]]) {
+    const sky = skyAtTime(at(hour, minute), "dark");
+    const draw = (stars: number) => scene(width, height).draw({ cam: 0, t: 0, scheme: "dark", sky: { ...sky, palette: { ...sky.palette, stars } } });
+    const [night, bare] = [draw(sky.palette.stars), draw(0)];
+    const stars = [...Array(night.length / 4).keys()].filter((i) => [0, 1, 2].some((c) => night[i * 4 + c] !== bare[i * 4 + c]));
+    assert.ok(stars.length > 0);
+    // The sun's radius is .09 of the screen's height.
+    const onSun = stars.filter((i) => Math.hypot(((i % W) / W - sky.disc.x) * (width / height), Math.floor(i / W) / (height / 4) - discHeight(width / height, sky.disc.climb, 0)) < 0.09);
+    assert.deepEqual(onSun, [], `${hour}:${minute}`);
+  }
 });
