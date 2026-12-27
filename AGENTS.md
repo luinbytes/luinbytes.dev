@@ -3,7 +3,7 @@
 ## Layout
 - `app/`: application and rendering entries; `components/`: UI components; `lib/`: shared logic.
 - `public/`: static assets; `scripts/`: generation, prerendering, and preview serving.
-- `tests/`: Node unit tests and Playwright browser tests; `review-previews/`: review evidence.
+- `tests/`: Node unit tests and Playwright browser tests.
 - Configuration: `site.config.json`, `vite.config.ts`, and `eslint.config.mjs`.
 
 ## Setup
