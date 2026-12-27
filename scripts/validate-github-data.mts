@@ -31,8 +31,9 @@ export function isValidGithubSnapshot(snapshot: unknown): boolean {
     calendarTotal += count;
   }
 
-  // GitHub's calendar total counts exactly the same contributions as its days.
-  return contributions === calendarTotal
+  // On Sundays GitHub starts a new week and drops the oldest one, but its total still counts it.
+  const endsOnFirstDayOfWeek = calendar.days.length % 7 === 1;
+  return (contributions === calendarTotal || (endsOnFirstDayOfWeek && contributions > calendarTotal))
     && commits + pullRequests + issues <= contributions
     && reposTouched <= commits;
 }

@@ -251,6 +251,22 @@ test("snapshot validation rejects inconsistent totals", () => {
   }
 });
 
+test("snapshot validation accepts a Sunday total that counts the week GitHub dropped", () => {
+  const { calendar, totals } = githubData;
+  // A Sunday calendar: 52 whole weeks and the Sunday itself.
+  const days = calendar.days.slice(-365);
+  const contributions = days.reduce((sum, count) => sum + count, 0);
+  const valid = (length: number, total: number) => isValidGithubSnapshot({
+    ...githubData,
+    calendar: { ...calendar, days: days.concat(Array.from({ length: length - 365 }, () => 0)) },
+    totals: { ...totals, contributions: total },
+  });
+  assert.equal(valid(365, contributions + 19), true);
+  assert.equal(valid(365, contributions), true);
+  assert.equal(valid(365, contributions - 1), false, "the days can never add up to more than the total");
+  assert.equal(valid(366, contributions + 19), false, "on other days the two must match");
+});
+
 test("snapshot validation requires GitHub repo URLs under luinbytes", () => {
   const [repo] = githubData.repos;
   for (const url of [
