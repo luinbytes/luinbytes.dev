@@ -77,7 +77,7 @@ def test_port() -> int:
 
 
 def wait_for_preview(server: subprocess.Popen, base_url: str) -> None:
-    ready = f"Ready in 0ms at {base_url}".encode()
+    ready = f"Ready at {base_url}".encode()
     output = b""
     deadline = time.monotonic() + 15
     while ready not in output:

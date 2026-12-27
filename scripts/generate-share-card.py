@@ -52,7 +52,6 @@ def main() -> None:
     parser.add_argument("--output", type=Path, default=CARD)
     args = parser.parse_args()
     files = build_card()
-    args.output.parent.mkdir(parents=True, exist_ok=True)
 
     def serve_card(route) -> None:
         url = urlparse(route.request.url)
