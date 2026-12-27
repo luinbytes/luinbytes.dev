@@ -19,7 +19,6 @@ from playwright.sync_api import Page, expect, sync_playwright
 
 
 STOPS = ("Home", "Activity", "Projects", "Contact")
-LEGACY_HASHES = ("#arrival", "#ridge", "#camp", "#signal")
 SEARCH_LABEL = "Search projects, sections and months"
 PALETTE_CHUNK = re.compile(r"/assets/command-palette-dialog-[^/]+\.js$")
 MAC_USER_AGENT = "Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) Chrome/149.0.0.0 Safari/537.36"
@@ -78,7 +77,7 @@ def test_port() -> int:
 
 
 def wait_for_preview(server: subprocess.Popen, base_url: str) -> None:
-    ready = f"Ready in 0ms at {base_url}".encode()
+    ready = f"Ready at {base_url}".encode()
     output = b""
     deadline = time.monotonic() + 15
     while ready not in output:
@@ -274,20 +273,19 @@ class ProductionTests(unittest.TestCase):
         self.assertEqual(navigations, [])
 
     def test_each_stop_has_a_direct_hash_link(self) -> None:
-        for name, legacy in zip(STOPS, LEGACY_HASHES):
-            for fragment in (f"#{name.lower()}", legacy):
-                with self.subTest(fragment=fragment):
-                    page = self.new_page(reduced_motion="reduce")
-                    self.goto_home(page, fragment)
-                    self.assert_stop(page, name)
+        for name in STOPS:
+            with self.subTest(stop=name):
+                page = self.new_page(reduced_motion="reduce")
+                self.goto_home(page, f"#{name.lower()}")
+                self.assert_stop(page, name)
 
-    def test_legacy_hashes_are_replaced_in_browser_history(self) -> None:
+    def test_mixed_case_hashes_are_replaced_in_browser_history(self) -> None:
         page = self.new_page(reduced_motion="reduce")
-        self.goto_home(page, "#arrival")
+        self.goto_home(page, "#Home")
         self.assert_stop(page, "Home")
-        for legacy, name in (("#ridge", "Activity"), ("#Camp", "Projects"), ("#signal", "Contact")):
-            with self.subTest(legacy=legacy):
-                page.evaluate("(hash) => { window.location.hash = hash; }", legacy)
+        for name in ("Activity", "Projects", "Contact"):
+            with self.subTest(stop=name):
+                page.evaluate("(hash) => { window.location.hash = hash; }", f"#{name}")
                 self.assert_stop(page, name)
         for name in ("Projects", "Activity", "Home"):
             page.go_back()

@@ -10,14 +10,14 @@ export type Repo = {
 };
 
 /** A repo before selection; never-pushed (empty) repos have no push date. */
-export type RepoCandidate = Omit<Repo, "pushedAt"> & { pushedAt: string | null };
+type RepoCandidate = Omit<Repo, "pushedAt"> & { pushedAt: string | null };
 
 export const REPO_COUNT = 14;
 
 export const restReposUrl = (login: string) =>
   `https://api.github.com/users/${encodeURIComponent(login)}/repos?type=owner&sort=pushed&direction=desc&per_page=100`;
 
-function isRecord(value: unknown): value is Record<string, unknown> {
+export function isRecord(value: unknown): value is Record<string, unknown> {
   return typeof value === "object" && value !== null && !Array.isArray(value);
 }
 
@@ -25,7 +25,7 @@ const isText = (value: unknown): value is string => typeof value === "string";
 const isOptionalText = (value: unknown): value is string | null => value === null || isText(value);
 
 /** A GitHub repo slug: letters, digits, `.`, `_` and `-`, never a path segment like `..`. */
-export const isRepoName = (value: unknown): value is string =>
+const isRepoName = (value: unknown): value is string =>
   isText(value) && /^[A-Za-z0-9._-]+$/.test(value) && value !== "." && value !== "..";
 
 /** A strict ISO 8601 UTC timestamp for a real instant: 2025-02-29T00:00:00Z fails, as Date.parse would roll it over. */
@@ -61,7 +61,7 @@ export function repoFromGraphql(node: {
   };
 }
 
-export function isValidRepo(repo: unknown, login: string): repo is Repo {
+function isValidRepo(repo: unknown, login: string): repo is Repo {
   return isRecord(repo)
     && isRepoName(repo.name)
     && repo.url === `https://github.com/${login}/${repo.name}`

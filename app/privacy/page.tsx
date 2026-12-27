@@ -3,7 +3,7 @@ import styles from "@/components/ridge/plain-page.module.css";
 export default function PrivacyPage() {
   return (
     <div className={styles.page}>
-      <a className={styles.skip} href="#main">Skip to content</a>
+      <a className="skip" href="#main">Skip to content</a>
       <a className={styles.mark} href="/">Lu</a>
       <main id="main" className={styles.main} tabIndex={-1}>
         <article>

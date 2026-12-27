@@ -1,7 +1,7 @@
 import { execFileSync } from "node:child_process";
 import { randomUUID } from "node:crypto";
 import { mkdir, rename, rm, writeFile } from "node:fs/promises";
-import { REPO_COUNT, repoFromGraphql, selectRepos } from "../lib/github-repos.ts";
+import { repoFromGraphql, selectRepos } from "../lib/github-repos.ts";
 import { isValidGithubSnapshot } from "./validate-github-data.mts";
 
 const login = "luinbytes";
@@ -10,15 +10,13 @@ const statsToken = process.env.GH_STATS_TOKEN;
 class RefreshError extends Error {}
 const requestSignal = AbortSignal.timeout(30_000);
 const query = `
-  query RidgeSnapshot($login: String!, $endCursor: String) {
+  query RidgeSnapshot($login: String!) {
     viewer { login }
     user(login: $login) {
       login
       createdAt
-      repositories(first: 50, after: $endCursor, ownerAffiliations: [OWNER],
+      repositories(first: 50, ownerAffiliations: [OWNER],
         privacy: PUBLIC, orderBy: {field: PUSHED_AT, direction: DESC}) {
-        totalCount
-        pageInfo { endCursor hasNextPage }
         nodes { name description primaryLanguage { name } pushedAt url }
       }
       contributionsCollection {
@@ -70,8 +68,8 @@ async function requestWithToken(body, token) {
   return response.json();
 }
 
-async function loadUser(endCursor = null) {
-  const { data, errors } = await request({ login, endCursor });
+async function loadUser() {
+  const { data, errors } = await request({ login });
   if (errors?.length || data?.user?.login !== login) {
     const types = (errors ?? []).map((error) => error?.type).filter((type) => /^[A-Z_]+$/.test(type ?? ""));
     throw new RefreshError(`GitHub GraphQL did not return the requested data for ${login}.${types.length ? ` Errors: ${types.join(", ")}.` : ""}`);
@@ -94,15 +92,6 @@ async function generateSnapshot() {
     throw new RefreshError("GitHub returned nonconsecutive contribution dates.");
   }
 
-  // Pages arrive newest push first; stop once they hold enough pushed repos to select from.
-  const candidates = [];
-  let page = user.repositories;
-  for (;;) {
-    candidates.push(...page.nodes.filter(Boolean).map(repoFromGraphql));
-    if (candidates.filter((repo) => repo.pushedAt !== null).length >= REPO_COUNT || !page.pageInfo.hasNextPage) break;
-    page = (await loadUser(page.pageInfo.endCursor)).repositories;
-  }
-  const repos = selectRepos(candidates);
   return {
     generatedAt: new Date().toISOString(),
     login: user.login,
@@ -114,9 +103,8 @@ async function generateSnapshot() {
       pullRequests: contributions.totalPullRequestContributions,
       issues: contributions.totalIssueContributions,
       reposTouched: contributions.totalRepositoriesWithContributedCommits,
-      publicRepos: user.repositories.totalCount,
     },
-    repos,
+    repos: selectRepos(user.repositories.nodes.filter(Boolean).map(repoFromGraphql)),
   };
 }
 

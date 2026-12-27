@@ -17,7 +17,6 @@ interface SnowPlayOptions {
   /** Asks for a frame. */
   kick: () => void;
 }
-export type SnowPlay = ReturnType<typeof createSnowPlay>;
 
 /** Wires the pointer to the snow: passing through rolls it into balls, a press picks a ball up and letting go drops or flings it. */
 export function createSnowPlay({ snow, host, size, ready, cursor = () => "", kick }: SnowPlayOptions) {

@@ -46,13 +46,10 @@ function exportStaticPageStyles(): Plugin {
 
 export default defineConfig(({ isSsrBuild }) => ({
   appType: "mpa",
-  base: "/",
-  define: { "import.meta.env.BUILD_YEAR": JSON.stringify(new Date().getFullYear()) },
   plugins: [react(), prerenderDevelopment(), exportStaticPageStyles()],
   resolve: { alias: { "@": fileURLToPath(new URL("./", import.meta.url)) } },
   build: {
     outDir: isSsrBuild ? ".prerender" : "out",
-    emptyOutDir: true,
     copyPublicDir: !isSsrBuild,
     rolldownOptions: isSsrBuild
       ? { output: { entryFileNames: "entry-server.js" } }

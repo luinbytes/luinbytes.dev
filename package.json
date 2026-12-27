@@ -9,7 +9,6 @@
     "prebuild": "node scripts/generate-sitemap.js",
     "build": "tsc --noEmit && vite build && vite build --ssr app/entry-server.tsx && node scripts/prerender.mjs",
     "check": "tsc --noEmit",
-    "start": "node scripts/serve-preview.mjs",
     "preview": "node scripts/serve-preview.mjs",
     "lint": "eslint",
     "data:github": "node scripts/fetch-github-data.mjs",

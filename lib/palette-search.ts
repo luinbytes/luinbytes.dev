@@ -1,4 +1,5 @@
-import type { GithubData, monthTotals, Repo } from "@/lib/github-data";
+import type { GithubData, monthTotals } from "@/lib/github-data";
+import type { Repo } from "@/lib/github-repos";
 import { STOPS, plural, stopHash, type StopIndex } from "../components/ridge/ridge-copy.ts";
 
 type Month = ReturnType<typeof monthTotals>[number];
@@ -23,7 +24,7 @@ const stops = STOPS.map(({ index, title }): PaletteItem => ({
 export function buildPaletteItems(repos: GithubData["repos"], months: Month[]): PaletteItem[] {
   return [
     ...stops,
-    ...repos.map((repo: Repo): PaletteItem => ({
+    ...repos.map((repo): PaletteItem => ({
       kind: "repo", title: repo.name, subtitle: repo.description ?? "", repo,
     })),
     ...months.map((month): PaletteItem => ({
