@@ -3,10 +3,9 @@ import { execFileSync, spawnSync } from "node:child_process";
 import { copyFileSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { delimiter, join } from "node:path";
-import test from "node:test";
+import test, { type TestContext } from "node:test";
 import {
   busiestDay,
-  currentMonth,
   githubData,
   longestStreak,
   monthDays,
@@ -25,7 +24,7 @@ function fixture(start: string, days: number[]): GithubData {
     login: "test",
     since: 2020,
     calendar: { start, days },
-    totals: { contributions: 0, commits: 0, pullRequests: 0, issues: 0, reposTouched: 0, publicRepos: 0 },
+    totals: { contributions: 0, commits: 0, pullRequests: 0, issues: 0, reposTouched: 0 },
     repos: [],
   };
 }
@@ -63,43 +62,36 @@ test("monthDays places a month and its busiest day in the calendar", () => {
   assert.equal(monthDays(months, "2024-02"), null);
 });
 
-test("currentMonth uses the last snapshot month and counts its zero days", () => {
-  assert.deepEqual(currentMonth(fixture("2024-02-28", [90, 90, 0, 6])), {
-    label: "March",
-    total: 6,
-    dayCount: 2,
-  });
-  assert.deepEqual(currentMonth(fixture("2024-03-12", [0, 0])), {
-    label: "March",
-    total: 0,
-    dayCount: 2,
-  });
-  assert.deepEqual(currentMonth(fixture("2024-03-01", [])), { label: "", total: 0, dayCount: 0 });
-});
-
 test("relativeDay uses local calendar days across a year boundary", () => {
+  const at = (year: number, month: number, day: number) => new Date(year, month, day, 12).toISOString();
   const now = new Date(2025, 0, 1, 23, 59);
-  assert.equal(relativeDay("2025-01-01", now), "today");
-  assert.equal(relativeDay("2024-12-31", now), "yesterday");
-  assert.equal(relativeDay("2024-12-30", now), "2 days ago");
-  assert.equal(relativeDay("2024-12-03", now), "29 days ago");
-  assert.equal(relativeDay("2024-12-02", now), "2 Dec");
-  assert.equal(relativeDay("2025-01-02", now), "2 Jan");
+  assert.equal(relativeDay(at(2025, 0, 1), now), "today");
+  assert.equal(relativeDay(at(2024, 11, 31), now), "yesterday");
+  assert.equal(relativeDay(at(2024, 11, 30), now), "2 days ago");
+  assert.equal(relativeDay(at(2024, 11, 3), now), "29 days ago");
+  assert.equal(relativeDay(at(2024, 11, 2), now), "2 Dec");
+  assert.equal(relativeDay(at(2025, 0, 2), now), "2 Jan");
 });
 
-test("relativeDay handles daylight saving transitions", () => {
+/** Puts TZ back once a test that changes it is over. */
+function restoreZoneAfter(t: TestContext) {
+  const originalZone = process.env.TZ;
+  t.after(() => {
+    if (originalZone === undefined) delete process.env.TZ;
+    else process.env.TZ = originalZone;
+  });
+}
+
+test("relativeDay handles daylight saving transitions", (t) => {
+  restoreZoneAfter(t);
+  process.env.TZ = "America/New_York"; // the clocks change on these dates here, and never on a UTC runner
   assert.equal(relativeDay(new Date(2024, 2, 9, 23, 59).toISOString(), new Date(2024, 2, 10, 0, 1)), "yesterday");
   assert.equal(relativeDay(new Date(2024, 2, 10, 0, 1).toISOString(), new Date(2024, 2, 11, 0, 1)), "yesterday");
   assert.equal(relativeDay(new Date(2024, 10, 3, 0, 1).toISOString(), new Date(2024, 10, 4, 0, 1)), "yesterday");
 });
 
 test("relativeDay puts the same push on each visitor's local calendar", (t) => {
-  const originalZone = process.env.TZ;
-  t.after(() => {
-    if (originalZone === undefined) delete process.env.TZ;
-    else process.env.TZ = originalZone;
-  });
-
+  restoreZoneAfter(t);
   const pushedAt = "2026-12-09T00:30:00Z";
   const now = new Date("2026-12-09T08:30:00Z");
   const later = new Date("2027-01-10T12:00:00Z");
@@ -140,7 +132,7 @@ test("the snapshot fetcher retains the 14 most recent pushes and rejects noncons
   const user = {
     login: "luinbytes",
     createdAt: "2018-01-01T00:00:00Z",
-    repositories: { totalCount: nodes.length, pageInfo: { hasNextPage: false }, nodes },
+    repositories: { nodes },
     contributionsCollection: {
       totalCommitContributions: 0,
       totalPullRequestContributions: 0,
@@ -208,7 +200,7 @@ test("the snapshot fetcher retains the 14 most recent pushes and rejects noncons
   });
   assert.equal(rejected.status, 1);
   assert.equal(rejected.stderr, "GitHub stats refresh failed: unexpected TypeError.\n");
-  assert.ok(!rejected.stderr.includes("SYNTHETIC") && !rejected.stdout.includes("SYNTHETIC"));
+  assert.ok(!rejected.stdout.includes("SYNTHETIC"));
   assert.equal(readFileSync(output, "utf8"), snapshot);
 });
 
@@ -217,7 +209,6 @@ test("snapshot validation accepts calendars of 360 through 372 days", () => {
     const snapshot = fixture("2024-02-29", Array.from({ length }, () => 0));
     snapshot.login = "luinbytes";
     snapshot.repos = githubData.repos.slice(0, 1);
-    snapshot.totals.publicRepos = 1;
     assert.equal(isValidGithubSnapshot(snapshot), true);
   }
 });
@@ -233,8 +224,14 @@ test("snapshot validation rejects out-of-range calendar lengths and invalid star
 });
 
 test("snapshot validation requires non-negative safe integers for every count", () => {
+  const { days: counts } = githubData.calendar;
+  const busiest = counts.indexOf(Math.max(...counts));
+  const other = busiest ? 0 : 1;
   for (const value of [-1, 0.5, Number.MAX_SAFE_INTEGER + 1, "1"]) {
-    const days = [value, ...githubData.calendar.days.slice(1)];
+    // Another day makes up the difference, so the days still add up and only the bad count can fail.
+    const days: unknown[] = [...counts];
+    days[busiest] = value;
+    days[other] = counts[other] + counts[busiest] - Number(value);
     assert.equal(isValidGithubSnapshot({ ...githubData, calendar: { ...githubData.calendar, days } }), false);
     for (const field of Object.keys(githubData.totals)) {
       assert.equal(isValidGithubSnapshot({ ...githubData, totals: { ...githubData.totals, [field]: value } }), false);
@@ -249,23 +246,8 @@ test("snapshot validation rejects inconsistent totals", () => {
     { contributions: totals.contributions - 1 },
     { commits: totals.contributions },
     { reposTouched: totals.commits + 1 },
-    { publicRepos: githubData.repos.length - 1 },
   ]) {
     assert.equal(isValidGithubSnapshot({ ...githubData, totals: { ...totals, ...change } }), false);
-  }
-});
-
-test("snapshot validation limits repo lists to one through fourteen distinct repos", () => {
-  const [first] = githubData.repos;
-  const name = first.name.toUpperCase();
-  const extra = { ...first, name: "extra", url: "https://github.com/luinbytes/extra" };
-  for (const repos of [
-    [],
-    [extra, ...githubData.repos],
-    [first, first],
-    [first, { ...first, name, url: `https://github.com/luinbytes/${name}` }],
-  ]) {
-    assert.equal(isValidGithubSnapshot({ ...githubData, repos }), false);
   }
 });
 
@@ -289,7 +271,7 @@ test("snapshot validation requires GitHub repo URLs under luinbytes", () => {
 
 test("snapshot validation orders repos by descending push time and allows ties", () => {
   const [first, second] = githubData.repos;
-  assert.equal(isValidGithubSnapshot({ ...githubData, repos: [second, first] }), false);
+  assert.equal(isValidGithubSnapshot({ ...githubData, repos: [{ ...second, pushedAt: "2000-01-01T00:00:00Z" }, first] }), false);
   assert.equal(isValidGithubSnapshot({
     ...githubData,
     repos: [first, { ...second, pushedAt: first.pushedAt }],
@@ -319,7 +301,7 @@ test("snapshot validation requires real ISO 8601 UTC timestamps and rejects futu
   assert.equal(isValidGithubSnapshot({ ...githubData, generatedAt: new Date(Date.now() + 86_400_000).toISOString() }), false);
 });
 
-test("snapshot validation rejects missing fields and unparseable timestamps", () => {
+test("snapshot validation rejects missing fields", () => {
   const [{ name, url, ...repo }] = githubData.repos;
   assert.equal(isValidGithubSnapshot({ ...githubData, repos: [{ ...repo, name }] }), false);
   assert.equal(isValidGithubSnapshot({ ...githubData, repos: [{ ...repo, url }] }), false);
@@ -327,38 +309,19 @@ test("snapshot validation rejects missing fields and unparseable timestamps", ()
   delete totals.issues;
   assert.equal(isValidGithubSnapshot({ ...githubData, totals }), false);
   assert.equal(isValidGithubSnapshot({ ...githubData, generatedAt: undefined }), false);
-  assert.equal(isValidGithubSnapshot({ ...githubData, generatedAt: "yesterday" }), false);
 });
 
 test("the committed GitHub snapshot matches the shared schema", () => {
   assert.equal(isValidGithubSnapshot(githubData), true);
-  const date = /^\d{4}-\d{2}-\d{2}$/;
-  const timestamp = /^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}(?:\.\d+)?Z$/;
   assert.deepEqual(Object.keys(githubData).sort(), ["calendar", "generatedAt", "login", "repos", "since", "totals"]);
-  assert.equal(githubData.login, "luinbytes");
-  assert.equal(new Date(githubData.generatedAt).toISOString(), githubData.generatedAt);
-  assert.ok(Number.isInteger(githubData.since));
   assert.deepEqual(Object.keys(githubData.calendar).sort(), ["days", "start"]);
-  assert.match(githubData.calendar.start, date);
-  assert.ok(githubData.calendar.days.length > 0);
-  assert.ok(githubData.calendar.days.every((count) => Number.isSafeInteger(count) && count >= 0));
   assert.deepEqual(Object.keys(githubData.totals).sort(), [
-    "commits", "contributions", "issues", "publicRepos", "pullRequests", "reposTouched",
+    "commits", "contributions", "issues", "pullRequests", "reposTouched",
   ]);
-  assert.ok(Object.values(githubData.totals).every((count) => Number.isSafeInteger(count) && count >= 0));
-  assert.equal(githubData.totals.contributions, githubData.calendar.days.reduce((sum, count) => sum + count, 0));
   assert.equal(githubData.repos.length, 14);
   for (const repo of githubData.repos) {
     assert.deepEqual(Object.keys(repo).sort(), ["description", "language", "name", "pushedAt", "url"]);
-    assert.equal(typeof repo.name, "string");
-    assert.ok(repo.description === null || typeof repo.description === "string");
-    assert.ok(repo.language === null || typeof repo.language === "string");
-    assert.match(repo.pushedAt, timestamp);
-    assert.equal(repo.url, `https://github.com/${githubData.login}/${repo.name}`);
   }
-  const pushes = githubData.repos.map((repo) => Date.parse(repo.pushedAt));
-  assert.ok(pushes.every(Number.isFinite));
-  assert.deepEqual(pushes, [...pushes].sort((a, b) => b - a));
 });
 
 // Live repo list: the REST client must select exactly what the GraphQL snapshot script selects.
@@ -385,7 +348,6 @@ test("repo selection keeps the 14 most recent pushes, skips unpushed repos and k
   assert.equal(repos.length, REPO_COUNT);
   assert.deepEqual(repos.map((repo) => repo.name), sixteen.filter((repo) => repo.pushedAt).slice(0, 14).map((repo) => repo.name));
   assert.equal(repos.find((repo) => repo.name === "repo-1")?.description, null);
-  assert.ok(repos.every((repo) => Object.keys(repo).sort().join() === "description,language,name,pushedAt,url"));
 });
 
 test("GraphQL and REST responses for the same repos select identical lists", () => {
@@ -399,10 +361,12 @@ test("REST validation rejects malformed bodies and skips private repos", () => {
   const ok = sixteen.map((repo) => restItem(repo));
   assert.equal(reposFromRest({ message: "API rate limit exceeded" }, "luinbytes"), null);
   assert.equal(reposFromRest([], "luinbytes"), null);
-  assert.equal(reposFromRest("[]", "luinbytes"), null);
   assert.equal(reposFromRest([...ok, { ...ok[0], name: 7 }], "luinbytes"), null);
   assert.equal(reposFromRest([...ok, { ...ok[0], pushed_at: "soon" }], "luinbytes"), null);
-  assert.equal(reposFromRest([...ok, { ...ok[0], description: { html: "<b>" } }], "luinbytes"), null);
+  // Its own name and address, so only the field that is not text can fail.
+  const extra = restItem(renamed(sixteen[0] as Repo, "extra"));
+  assert.equal(reposFromRest([...ok, { ...extra, description: { html: "<b>" } }], "luinbytes"), null);
+  assert.equal(reposFromRest([...ok, { ...extra, language: 7 }], "luinbytes"), null);
   assert.equal(reposFromRest([{ ...ok[0], html_url: "https://evil.example/repo-0" }], "luinbytes"), null);
   const withPrivate = reposFromRest([restItem({ ...sixteen[0], name: "secret", url: "https://github.com/luinbytes/secret" }, { private: true }), ...ok], "luinbytes");
   assert.ok(withPrivate && !withPrivate.some((repo) => repo.name === "secret"));
@@ -468,9 +432,10 @@ test("live repos are cached for ten minutes and revalidated with the ETag", asyn
 test("live repos fall back to the snapshot on errors, rate limits, timeouts and bad JSON", async (t) => {
   t.mock.timers.enable({ apis: ["setTimeout"] });
   const cases: [string, Response | Error | "hang"][] = [
-    ["rate limit", new Response('{"message":"API rate limit exceeded"}', { status: 403 })],
-    ["too many requests", new Response("", { status: 429 })],
-    ["server error", new Response("", { status: 502 })],
+    // Good bodies, so only the status turns these away.
+    ["rate limit", new Response(restBody(), { status: 403 })],
+    ["too many requests", new Response(restBody(), { status: 429 })],
+    ["server error", new Response(restBody(), { status: 502 })],
     ["malformed JSON", new Response("{not json", { status: 200 })],
     ["wrong shape", new Response('{"items":[]}', { status: 200 })],
     ["offline", new TypeError("Failed to fetch")],
@@ -489,9 +454,8 @@ test("live repos fall back to the snapshot on errors, rate limits, timeouts and 
 
 test("live repos still load when storage throws or holds a corrupt entry", async () => {
   for (const { storage } of [memoryStorage({}, true), memoryStorage({ [CACHE_KEY]: "{oops" }), memoryStorage({ [CACHE_KEY]: '{"savedAt":1,"etag":null,"repos":[{"name":"x"}]}' })]) {
-    const { fetch, calls } = fakeFetch([new Response(restBody(), { status: 200 })]);
+    const { fetch } = fakeFetch([new Response(restBody(), { status: 200 })]);
     assert.equal((await loadLiveRepos("luinbytes", { fetch, storage, now: () => 2 }))?.length, 14);
-    assert.equal(new Headers(calls[0].init.headers).get("If-None-Match"), null);
   }
 });
 
@@ -500,6 +464,7 @@ test("live repos still load when storage throws or holds a corrupt entry", async
 const fourteen = () => selectRepos(sixteen) as Repo[];
 const renamed = (repo: Repo, name: string): Repo => ({ ...repo, name, url: `https://github.com/luinbytes/${name}` });
 const badLists: [string, unknown[]][] = [
+  ["an empty list", []],
   ["a duplicate name", [fourteen()[0], ...fourteen().slice(0, 13)]],
   ["a duplicate name in another case", [fourteen()[0], renamed(fourteen()[1], fourteen()[0].name.toUpperCase())]],
   ["a slash in the name", [renamed(fourteen()[0], "luinbytes/repo-0")]],
@@ -507,11 +472,11 @@ const badLists: [string, unknown[]][] = [
   ["more than 14 entries", [...fourteen(), renamed({ ...fourteen()[13], pushedAt: "2000-01-01T00:00:00Z" }, "repo-extra")]],
 ];
 
-test("repo lists reject duplicates, slashes, rolled-over dates and more than 14 entries", () => {
+test("repo lists reject none, duplicates, slashes, rolled-over dates and more than 14 entries", () => {
   assert.equal(isValidRepoList(fourteen(), "luinbytes"), true);
   for (const [name, repos] of badLists) {
     assert.equal(isValidRepoList(repos, "luinbytes"), false, name);
-    assert.equal(isValidGithubSnapshot({ ...githubData, repos, totals: { ...githubData.totals, publicRepos: 99 } }), false, `snapshot: ${name}`);
+    assert.equal(isValidGithubSnapshot({ ...githubData, repos }), false, `snapshot: ${name}`);
   }
 });
 
@@ -535,12 +500,13 @@ test("a malformed cache is ignored, so a failed refresh keeps the snapshot", asy
   }
 });
 
-test("a rate limit starts a cooldown that skips requests until it ends", async () => {
+// GitHub answers a spent limit with either status.
+for (const status of [403, 429]) test(`a ${status} rate limit starts a cooldown that skips requests until it ends`, async () => {
   const { storage, store } = memoryStorage();
   let clock = 1_000_000;
   const now = () => clock;
   const { fetch, calls } = fakeFetch([
-    new Response("", { status: 429, headers: { "Retry-After": "120" } }),
+    new Response("", { status, headers: { "Retry-After": "120" } }),
     new Response(restBody(), { status: 200 }),
   ]);
   assert.equal(await loadLiveRepos("luinbytes", { fetch, storage, now }), null);

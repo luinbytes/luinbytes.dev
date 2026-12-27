@@ -2,6 +2,7 @@ import {
   BAYER,
   PIXEL,
   RIDGE_RISE,
+  WHITE,
   clamp01,
   hexToRgb,
   createRidgeShape,
@@ -9,6 +10,7 @@ import {
   discScale,
   discX,
   frontTop,
+  mix,
   noise,
   riseForSummitBelow,
   ridgeBlend,
@@ -44,11 +46,8 @@ export interface RidgeFrame {
 export interface RidgeRenderer {
   resize(cssWidth: number, cssHeight: number): void;
   draw(frame: RidgeFrame): void;
-  ridgeU(fx: number, cam: number): number;
   /** The biggest week's peak, as last drawn, at its exact (unsnapped) x so DOM placed from it glides with the camera. */
   summit(cam: number): { x: number; y: number; week: number };
-  /** Any week's peak, as last drawn. */
-  crest(week: number, cam: number): { x: number; y: number };
   /** The crest at year position `u`: snapped to its drawn column, or `exact` at `u` itself (smooth for DOM that follows it). */
   crestAt(u: number, cam: number, exact?: boolean): { x: number; y: number };
   /** Lowers the front range so the summit sits at or below viewport fraction `minY` (0 restores the full height). */
@@ -75,7 +74,6 @@ const MARIA = [[-0.35, -0.3, 0.26], [0.25, 0.1, 0.32], [-0.2, 0.5, 0.18]];
 const FLAME = { r: hexToRgb("#f0703c"), y: hexToRgb("#ffd98a"), w: hexToRgb("#3a2230") };
 /** How white each range's snow is, back to front: faint on the far two, where small copy crosses them. */
 const SNOW_CAP = [0.2, 0.28, 0.62];
-const WHITE: Rgb = [255, 255, 255];
 /** The camp's string lights. */
 const BULBS = ["#ff5a5f", "#ffd166", "#4fd18b", "#5ab8ff", "#ff8ad8"].map(hexToRgb);
 /** Canvas pixels a campfire's light carries. */
@@ -83,12 +81,11 @@ const FIRELIGHT = 13;
 /** BAYER scaled to the dither's channel spread. */
 const DITHER = BAYER.map((th) => th * 34);
 
-/** Opaque little-endian RGBA word for one dithered pixel; `quantise` with the 34-wide spread folded into `d`. */
-export function pack(r: number, g: number, b: number, d: number) {
+/** Opaque little-endian RGBA word for one dithered pixel: each channel plus its DITHER value `d`, snapped to steps of 20. */
+function pack(r: number, g: number, b: number, d: number) {
   return 0xff000000 | (step(b + d) << 16) | (step(g + d) << 8) | step(r + d);
 }
 const opaque = (c: Rgb) => (0xff000000 | (c[2] << 16) | (c[1] << 8) | c[0]) >>> 0;
-const mixRgb = (a: Rgb, b: Rgb, t: number): Rgb => [a[0] + (b[0] - a[0]) * t, a[1] + (b[1] - a[1]) * t, a[2] + (b[2] - a[2]) * t];
 const step = (v: number) => {
   const q = Math.round(v / 20) * 20;
   return q < 0 ? 0 : q > 255 ? 255 : q;
@@ -171,7 +168,6 @@ export function createRidgeRenderer(canvas: HTMLCanvasElement, { weeks }: { week
     const x = W && !exact ? Math.floor(fx * W) / W : fx;
     return { x, y: frontTop(shape, x, cam, rough(2, x, cam, lastT), rise) };
   }
-  const crest = (week: number, cam: number) => crestAt(shape.count > 1 ? week / (shape.count - 1) : 0, cam);
   const peakU = shape.count > 1 ? shape.peak / (shape.count - 1) : 0;
 
   const discRadius = () => (sky.disc.phase === null ? SUN_R : MOON_R) * discScale(aspect);
@@ -218,7 +214,7 @@ export function createRidgeRenderer(canvas: HTMLCanvasElement, { weeks }: { week
         b += (haze[2] - b) * m;
       }
     }
-    if (palette.stars && ty < 0.35 && !(covered && disc.phase !== null)) {
+    if (palette.stars && ty < 0.35 && !covered) {
       const h = Math.sin(x * 12.9898 + y * 78.233 + Math.floor(cam * W * 0.25) * 12.9898) * 43758.5;
       if (h - Math.floor(h) > 0.996) {
         r += (255 - r) * 0.7 * palette.stars;
@@ -243,9 +239,8 @@ export function createRidgeRenderer(canvas: HTMLCanvasElement, { weeks }: { week
         const x = cx + dx;
         const y = cy + dy;
         // Fading dissolves the marker pixel by pixel through the same Bayer matrix as the sky.
-        if (ring > 2 || x < 0 || x >= W || y < 0 || y >= H || alpha <= BAYER[(y & 7) * 8 + (x & 7)] + 0.5) continue;
-        const c = ring === 2 ? layers[2] : sun;
-        px[y * W + x] = opaque(c);
+        if (ring > 2 || alpha <= BAYER[(y & 7) * 8 + (x & 7)] + 0.5) continue;
+        put(x, y, ring === 2 ? layers[2] : sun);
       }
     }
   }
@@ -279,16 +274,16 @@ export function createRidgeRenderer(canvas: HTMLCanvasElement, { weeks }: { week
             // Light falls on the ground only, and wider than it is tall.
             if (y / H <= tops[2 * W + x]) continue;
             const near = 1 - Math.hypot(x - cx, (y - cy) * 1.8) / FIRELIGHT;
-            if (near * 1.1 > BAYER[((y & 7) << 3) + (x & 7)] + 0.5) put(x, y, mixRgb(dark, FLAME.r, 0.15 + near * 0.4));
+            if (near * 1.1 > BAYER[((y & 7) << 3) + (x & 7)] + 0.5) put(x, y, mix(dark, FLAME.r, 0.15 + near * 0.4));
           }
         }
       }
-      const face = colour ? mixRgb(colour, haze, 0.35) : mixRgb(sun, haze, 0.4);
+      const face = colour ? mix(colour, haze, 0.35) : mix(sun, haze, 0.4);
       const tones: Record<string, Rgb> = {
         l: face,
-        s: mixRgb(face, dark, 0.5),
-        d: lit ? FLAME.y : mixRgb(dark, [0, 0, 0], 0.3),
-        p: mixRgb(face, dark, 0.7),
+        s: mix(face, dark, 0.5),
+        d: lit ? FLAME.y : mix(dark, [0, 0, 0], 0.3),
+        p: mix(face, dark, 0.7),
       };
       if (i === active) {
         TENT.forEach((row, y) => [...row].forEach((c, x) => {
@@ -303,7 +298,7 @@ export function createRidgeRenderer(canvas: HTMLCanvasElement, { weeks }: { week
         // Snow lies along both slopes of the roof, thicker on the lit side.
         TENT.forEach((row, y) => [...row].forEach((c, x) => {
           const above = TENT[y - 1]?.[x] ?? ".";
-          if ((c === "l" || c === "s") && (above === "." || above === "p")) put(at.x + x, at.y + y, mixRgb(WHITE, c === "l" ? haze : dark, c === "l" ? 0.08 : 0.3));
+          if ((c === "l" || c === "s") && (above === "." || above === "p")) put(at.x + x, at.y + y, mix(WHITE, c === "l" ? haze : dark, c === "l" ? 0.08 : 0.3));
         }));
       }
       if (lit) {
@@ -317,7 +312,7 @@ export function createRidgeRenderer(canvas: HTMLCanvasElement, { weeks }: { week
 
   /** String lights sag from each tent's pole to the next, every bulb twinkling on its own beat. */
   function drawLights(cam: number, t: number) {
-    const wire = mixRgb(sky.palette.layers[2], sky.palette.haze, 0.35);
+    const wire = mix(sky.palette.layers[2], sky.palette.haze, 0.35);
     for (let i = 1; i < pitches.length; i++) {
       const a = tentAt(i - 1, cam);
       const b = tentAt(i, cam);
@@ -331,7 +326,7 @@ export function createRidgeRenderer(canvas: HTMLCanvasElement, { weeks }: { week
         if (k % 4 !== 2) continue;
         const n = (k >> 2) + i * 3;
         const glow = (Math.floor(t / 14) + n * 2) % 5 ? 0 : 0.55;
-        put(x, y + 1, mixRgb(BULBS[n % BULBS.length], wire, glow));
+        put(x, y + 1, mix(BULBS[n % BULBS.length], wire, glow));
       }
     }
   }
@@ -410,7 +405,7 @@ export function createRidgeRenderer(canvas: HTMLCanvasElement, { weeks }: { week
     const litTo = span ? Math.ceil(yearX(span.to, cam) * w) : -1;
     const lit = span ? span.alpha * 0.75 : 0;
 
-    const snowTone = mixRgb(WHITE, haze, 0.15);
+    const snowTone = mix(WHITE, haze, 0.15);
     // Ragged lower edges for the snow line, fixed to each range so they pan with it.
     const capShift = PARALLAX.map((p) => Math.round(cam * p * w));
 
@@ -457,7 +452,7 @@ export function createRidgeRenderer(canvas: HTMLCanvasElement, { weeks }: { week
       }
     }
     if (campTop !== null) drawCamp(cam, t, tent, !!snow);
-    snow?.paint({ put, width: w, height: h, palette, cam });
+    snow?.paint({ put, palette, cam });
     if (marker) drawMarker(marker.u, marker.alpha, cam);
     ctx!.putImageData(img, 0, 0);
   }
@@ -465,9 +460,7 @@ export function createRidgeRenderer(canvas: HTMLCanvasElement, { weeks }: { week
   return {
     resize,
     draw,
-    ridgeU,
     summit: (cam: number) => ({ ...crestAt(peakU, cam, true), week: shape.peak }),
-    crest,
     crestAt,
     fitSummitBelow: (minY: number) => {
       const x = yearX(peakU, 1);

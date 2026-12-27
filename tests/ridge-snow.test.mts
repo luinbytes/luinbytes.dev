@@ -157,13 +157,14 @@ test("a ball let go of at rest drops where it is; a flung one flies on and knock
   drag([[body.x + 45, 46], [body.x + 15, 46]], 2);
   release();
   run(3);
-  assert.ok(stacks(snow).every((s) => s.r.length === 1), "the snowman still stands");
+  assert.deepEqual(stacks(snow).map((s) => s.r.length), [1, 1], "the snowman is not two loose balls");
 });
 
 test("everything comes to rest, so the page goes back to its idle frame rate", () => {
-  const { snow, roll, run } = world();
-  roll(40, 60);
-  run(3);
+  const { snow, drag, run } = world();
+  drag([[40, BASE], [60, BASE]]);
+  assert.equal(snow.busy(), true, "a coasting ball needs frames");
+  run(7);
   assert.equal(snow.busy(), false);
 });
 
@@ -181,4 +182,21 @@ test("every ledge at rest on screen collects snow, and one in another section wa
   // Laying the same ledges out again keeps their snow.
   snow.setLedges(boxes);
   assert.deepEqual(depths(), [home, list, line]);
+});
+
+test("a ball its neighbour nudges past the end of the ledge does not hang there", () => {
+  const { snow, roll, pick, drag, run, release } = world();
+  const end = 179; // the ledge runs from 21 for 158 cells
+  roll(25, 35);
+  roll(175, 165);
+  const drop = (i: number, x: number) => {
+    const { x: from } = pick(i);
+    drag([[from, 30], [x, 30]]);
+    run(0.2);
+    release();
+    run(2);
+  };
+  drop(1, end - 6);
+  drop(0, end - 1);
+  assert.ok(stacks(snow).every(({ x }) => x <= end), "a ball rests past the end");
 });

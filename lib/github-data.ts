@@ -2,8 +2,6 @@ import snapshot from "../data/github.json" with { type: "json" };
 
 import type { Repo } from "./github-repos.ts";
 
-export type { Repo };
-
 export type GithubData = {
   generatedAt: string;
   login: string;
@@ -15,7 +13,6 @@ export type GithubData = {
     pullRequests: number;
     issues: number;
     reposTouched: number;
-    publicRepos: number;
   };
   repos: Repo[];
 };
@@ -103,20 +100,13 @@ export function monthDays(months: readonly MonthTotal[], key: string): { first: 
   return null;
 }
 
-export function currentMonth(data: GithubData): { label: string; total: number; dayCount: number } {
-  const month = monthTotals(data).at(-1);
-  if (!month) return { label: "", total: 0, dayCount: 0 };
-  const label = calendarDate(`${month.key}-01`).toLocaleDateString("en-GB", { month: "long" });
-  return { label, total: month.total, dayCount: month.days.length };
-}
-
 function localDayAsUtc(date: Date): number {
   // Compare local calendar dates in UTC so each day is exactly 24 hours apart.
   return Date.UTC(date.getFullYear(), date.getMonth(), date.getDate());
 }
 
 export function relativeDay(iso: string, now: Date): string {
-  const date = iso.length === 10 ? calendarDate(iso) : new Date(iso);
+  const date = new Date(iso);
   const daysAgo = (localDayAsUtc(now) - localDayAsUtc(date)) / 86_400_000;
   if (daysAgo === 0) return "today";
   if (daysAgo === 1) return "yesterday";

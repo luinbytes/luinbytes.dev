@@ -3,7 +3,7 @@
 ## Layout
 - `app/`: application and rendering entries; `components/`: UI components; `lib/`: shared logic.
 - `public/`: static assets; `scripts/`: generation, prerendering, and preview serving.
-- `tests/`: Node unit tests and Playwright browser tests; `review-previews/`: review evidence.
+- `tests/`: Node unit tests and Playwright browser tests.
 - Configuration: `site.config.json`, `vite.config.ts`, and `eslint.config.mjs`.
 
 ## Setup
@@ -53,10 +53,10 @@ The default branch is `master`. Pushes to `master` run checks, then build and de
 - Pages refreshes GitHub stats on `master` using `GH_STATS_TOKEN`. Create the `github-stats` environment, restrict its deployment branches to `master`, and add `GH_STATS_TOKEN` there as a classic personal access token from Lu's account with only `read:user`. Remove any repository-level copy of the secret. GitHub may delay or drop scheduled runs and disables scheduled workflows after 60 days of repository inactivity. A missing token, failed fetch, or invalid snapshot logs a warning and deploys the committed `data/github.json`. Run `npm run data:github` to update that snapshot locally.
 - The Projects list and the palette's repo results refresh live on each visit from GitHub's public REST API (`GET https://api.github.com/users/luinbytes/repos?type=owner&sort=pushed&direction=desc&per_page=100`, no token), selected by `lib/github-repos.ts`, the same code the snapshot script uses. The result is cached in `sessionStorage` for 10 minutes and revalidated with its ETag. Any timeout (5 s), rate limit, error or malformed answer keeps the committed snapshot silently. Browser tests stub `https://api.github.com/**` and never reach the real API.
 
-<!-- workflow:begin (written by luinbytes/workflow sync.py) -->
 - The sky follows the visitor's local clock (`lib/ridge/sky.ts`). Browser tests pin the clock with `pin_sky` so the canvas is exactly Dusk or Dawn; a test that reads canvas colours needs it.
 - The Christmas theme (`lib/ridge/snow.ts`) runs from 1 December to 6 January on the visitor's clock. `pin_sky` also keeps the date outside it; a test of the theme sets its own December clock.
 
+<!-- workflow:begin (written by luinbytes/workflow sync.py) -->
 ## Workflow
 
 Work with pstack, as `~/.agents/AGENTS.md` says. If `~/.local/share/pstack` is missing, as in a cloud session, first run `git clone --depth 1 https://github.com/luinbytes/workflow /tmp/workflow && /tmp/workflow/install.sh`. Stop at a verified pull request: only Lu merges. This repo's values:

@@ -8,8 +8,7 @@ What this PR does.
 - [ ] Documentation update
 
 ## Testing
-- [ ] `npm run lint` passes
-- [ ] `npm run build` succeeds
+- [ ] The [required checks](https://github.com/luinbytes/luinbytes.dev#development) pass
 - [ ] Tested on mobile (if UI changes)
 
 ## Screenshots (if applicable)

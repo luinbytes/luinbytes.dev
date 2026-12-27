@@ -1,5 +1,4 @@
 import { renderToStaticMarkup, renderToString } from "react-dom/server";
-import { App } from "./app";
 import { RouteHead, routeForPath, siteRoutes } from "./routes";
 
 export { routeForPath, siteRoutes };
@@ -10,5 +9,5 @@ export const fillSlot = (template: string, slot: string, html: string) => templa
 export function renderPage(template: string, pathname: string): string {
   const route = routeForPath(pathname);
   const head = fillSlot(template, "<!--app-head-->", renderToStaticMarkup(<RouteHead route={route} />));
-  return fillSlot(head, "<!--app-html-->", renderToString(<App Page={route.Component} />));
+  return fillSlot(head, "<!--app-html-->", renderToString(<route.Component />));
 }

@@ -1,7 +1,7 @@
 // The Christmas snow: flakes that fall over the scene and settle on ledges (the search bar, the repo list and so on), and the snowballs rolled out of it.
 // Everything is in the renderer's low-res pixels ("cells") and seconds. No canvas or DOM here.
 
-import { BAYER, PIXEL, clamp01, hexToRgb, type Rgb, type RidgePalette } from "./math.ts";
+import { BAYER, PIXEL, WHITE, clamp01, hexToRgb, mix, type Rgb, type RidgePalette } from "./math.ts";
 
 /** The theme runs from 1 December to 6 January on the visitor's clock. */
 export const isChristmas = (at: Date) => at.getMonth() === 11 || (at.getMonth() === 0 && at.getDate() <= 6);
@@ -44,7 +44,6 @@ const MIN_LEDGE = 24;
 /** A pointer that stopped this long (seconds) before letting go drops the ball instead of flinging it. */
 const FLING_WINDOW = 0.08;
 
-const WHITE: Rgb = [255, 255, 255];
 const COAL = hexToRgb("#1d1330");
 const CARROT = hexToRgb("#f0703c");
 const SCARF = hexToRgb("#d8434e");
@@ -65,13 +64,10 @@ type Dot = (x: number, y: number, c: Rgb) => void;
 
 export interface SnowPaint {
   put(x: number, y: number, c: Rgb): void;
-  width: number;
-  height: number;
   palette: RidgePalette;
   cam: number;
 }
 
-const mix = (a: Rgb, b: Rgb, t: number): Rgb => [a[0] + (b[0] - a[0]) * t, a[1] + (b[1] - a[1]) * t, a[2] + (b[2] - a[2]) * t];
 const speedLimit = (v: number) => Math.max(-MAX_SPEED, Math.min(MAX_SPEED, v));
 /** The deepest settled snow at column `i` of `n`: it rounds off at the ledge's ends. */
 const depthCap = (i: number, n: number) => Math.min(MAX_DEPTH, 1 + Math.min(i, n - 1 - i) * 0.6);
@@ -101,7 +97,7 @@ export function createSnow(random: () => number = Math.random) {
     });
   }
 
-  /** Lays the ledges out afresh. One that was already there (by key) keeps its snow and snowmen. */
+  /** Lays the ledges out afresh. One that was already there (by key) keeps its snowballs and snowmen, and its settled snow while its width is unchanged. */
   function setLedges(boxes: readonly LedgeBox[]) {
     ledges = boxes.flatMap(({ key, stop, ...box }) => {
       const x = Math.ceil(box.x * W) + 1;
@@ -200,7 +196,7 @@ export function createSnow(random: () => number = Math.random) {
       if (Math.abs(o.x - s.x) < room) s.x = o.x + (s.x < o.x ? -room : room);
     }
     const crowded = l.stacks.some((o) => Math.abs(o.x - s.x) < (o.r[0] + b.r) * 0.9);
-    if (crowded) return crumble(l, b.x, b.y, b.r);
+    if (crowded || s.x < l.x || s.x > l.x + l.w) return crumble(l, b.x, b.y, b.r);
     l.stacks.push(s);
   }
 
@@ -414,11 +410,10 @@ export function createSnow(random: () => number = Math.random) {
     return x < 0 ? x + W : x;
   };
 
-  function paint({ put, width, height, palette, cam }: SnowPaint) {
+  function paint({ put, palette, cam }: SnowPaint) {
     const lit = mix(WHITE, palette.haze, 0.05);
     const far = mix(lit, palette.sky[1][1], 0.45);
     const shade = mix(WHITE, palette.layers[1], 0.45);
-    if (width !== W || height !== H) return;
     for (const f of flakes) put(Math.floor(flakeX(f, cam)), Math.floor(f.y), f.near ? lit : far);
     // Against a daytime sky, white balls need a rim to stand out.
     const rim = Math.min(...palette.sky[2][1]) > 150;

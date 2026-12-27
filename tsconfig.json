@@ -11,9 +11,7 @@
     "jsx": "react-jsx",
     "strict": true,
     "skipLibCheck": true,
-    "esModuleInterop": true,
     "allowImportingTsExtensions": true,
-    "resolveJsonModule": true,
     "isolatedModules": true,
     "noEmit": true,
     "paths": {
@@ -32,11 +30,5 @@
     "lib",
     "tests/*.mts",
     "vite.config.ts"
-  ],
-  "exclude": [
-    "node_modules",
-    "out",
-    ".prerender",
-    "workers"
   ]
 }

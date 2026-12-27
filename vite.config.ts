@@ -11,7 +11,7 @@ function prerenderDevelopment(): Plugin {
       return () => server.middlewares.use(async (request, response, next) => {
         if (request.method !== "GET" || !request.headers.accept?.includes("text/html")) return next();
         const url = request.url ?? "/";
-        const pathname = new URL(url, "http://localhost").pathname;
+        const pathname = new URL(url.replace(/^\/+/, "/"), "http://localhost").pathname;
 
         try {
           const { renderPage, routeForPath } = await server.ssrLoadModule("/app/entry-server.tsx");
@@ -46,13 +46,10 @@ function exportStaticPageStyles(): Plugin {
 
 export default defineConfig(({ isSsrBuild }) => ({
   appType: "mpa",
-  base: "/",
-  define: { "import.meta.env.BUILD_YEAR": JSON.stringify(new Date().getFullYear()) },
   plugins: [react(), prerenderDevelopment(), exportStaticPageStyles()],
   resolve: { alias: { "@": fileURLToPath(new URL("./", import.meta.url)) } },
   build: {
     outDir: isSsrBuild ? ".prerender" : "out",
-    emptyOutDir: true,
     copyPublicDir: !isSsrBuild,
     rolldownOptions: isSsrBuild
       ? { output: { entryFileNames: "entry-server.js" } }

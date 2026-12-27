@@ -3,7 +3,7 @@ import { isValidRepoList, reposFromRest, restReposUrl, type Repo } from "../../l
 // Unauthenticated GitHub allows 60 requests an hour per IP: cache for 10 minutes and revalidate with the ETag.
 export const CACHE_KEY = "luinbytes:live-repos:v1";
 export const CACHE_MS = 10 * 60 * 1000;
-export const TIMEOUT_MS = 5000;
+const TIMEOUT_MS = 5000;
 // After a 403 or 429 the page asks GitHub again only once GitHub says it may, within these bounds.
 export const COOLDOWN_KEY = "luinbytes:live-repos:cooldown:v1";
 export const MIN_COOLDOWN_MS = 60 * 1000;
@@ -93,9 +93,6 @@ export async function loadLiveRepos(login: string, options: Options = {}): Promi
   }
 }
 
-// One request per page load, shared by every caller (and React's dev double effects).
-let pending: Promise<Repo[] | null> | null = null;
-
 /**
  * Loads the live list once per page load, after the tab is first visible, unless the visitor asks
  * for reduced data. Calls onLive with a fresh list, or onFallback when the snapshot stays.
@@ -109,11 +106,8 @@ export function startLiveRepos(login: string, onLive: (repos: Repo[]) => void, o
   const run = () => {
     if (document.hidden) return;
     document.removeEventListener("visibilitychange", run);
-    pending ??= loadLiveRepos(login).then((repos) => {
+    loadLiveRepos(login).then((repos) => {
       if (!repos) console.info("Showing the saved repo list: GitHub's live list is unavailable.");
-      return repos;
-    });
-    pending.then((repos) => {
       if (!active) return;
       if (repos) onLive(repos);
       else onFallback();

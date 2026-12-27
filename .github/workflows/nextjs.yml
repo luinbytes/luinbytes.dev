@@ -35,9 +35,6 @@ jobs:
       - run: npm run lint
       - run: npm run test:unit
 
-  # Full browser suite on every master push (WORKFLOW.md section 5). It runs in
-  # parallel with verify, refresh and build from the start of the run; `deploy`
-  # depends on it, so a failure here holds the deployment, not the pipeline.
   browser:
     if: github.ref == 'refs/heads/master'
     runs-on: ubuntu-latest
@@ -68,26 +65,17 @@ jobs:
     outputs:
       artifact-id: ${{ steps.upload.outputs.artifact-id }}
     steps:
-      - name: Confirm master ref
-        id: ref
-        run: |
-          if [ "$GITHUB_REF" = 'refs/heads/master' ]; then
-            echo 'master=true' >> "$GITHUB_OUTPUT"
-          fi
       - name: Checkout
-        if: steps.ref.outputs.master == 'true'
         uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
         with:
           ref: ${{ github.sha }}
           persist-credentials: false
       - name: Setup Node
-        if: steps.ref.outputs.master == 'true'
         uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4
         with:
           node-version: "22"
       - name: Refresh GitHub stats
         id: stats
-        if: steps.ref.outputs.master == 'true'
         env:
           GH_STATS_TOKEN: ${{ secrets.GH_STATS_TOKEN }}
         run: |
@@ -112,9 +100,6 @@ jobs:
   build:
     needs: [verify, refresh]
     if: ${{ !cancelled() && needs.verify.result == 'success' }}
-    permissions:
-      contents: read
-      pages: read
     runs-on: ubuntu-latest
     steps:
       - name: Checkout
@@ -127,8 +112,6 @@ jobs:
         with:
           node-version: "22"
           cache: npm
-      - name: Setup Pages
-        uses: actions/configure-pages@983d7736d9b0ae728b81ab479565c72886d7745b # v5
       - name: Install dependencies
         run: npm ci
       - name: Download refreshed GitHub stats
@@ -144,15 +127,14 @@ jobs:
         run: cp "$RUNNER_TEMP/github-stats/github.json" data/github.json
       - name: Build static site
         run: npm run build
-      - name: Add custom domain
-        run: echo "luinbytes.dev" > ./out/CNAME
       - name: Upload artifact
         uses: actions/upload-pages-artifact@fc324d3547104276b827a68afc52ff2a11cc49c9 # v5
         with:
           path: ./out
 
+  # Its own status check, so a failed `refresh` (build then uses the committed snapshot) does not skip it.
   deploy:
-    if: github.ref == 'refs/heads/master'
+    if: ${{ !cancelled() && github.ref == 'refs/heads/master' && needs.build.result == 'success' && needs.browser.result == 'success' }}
     permissions:
       pages: write
       id-token: write

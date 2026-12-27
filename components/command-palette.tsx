@@ -1,5 +1,6 @@
 import { useEffect, useState, type ComponentProps } from "react";
 import type { PaletteDialog } from "./command-palette-dialog";
+import styles from "./ridge/ridge.module.css";
 
 type CommandPaletteProps = ComponentProps<typeof PaletteDialog> & { open: boolean };
 
@@ -17,6 +18,7 @@ function loadDialog() {
 
 export function CommandPalette({ open, onOpenChange, ...props }: CommandPaletteProps) {
   const [Dialog, setDialog] = useState<typeof PaletteDialog>();
+  const [failed, setFailed] = useState(false);
 
   useEffect(() => {
     const preload = () => { void loadDialog().catch(() => {}); };
@@ -34,10 +36,16 @@ export function CommandPalette({ open, onOpenChange, ...props }: CommandPaletteP
     let active = true;
     void loadDialog().then(
       (LoadedDialog) => { if (active) setDialog(() => LoadedDialog); },
-      () => { if (active) onOpenChange(false); },
+      () => {
+        if (!active) return;
+        setFailed(true);
+        onOpenChange(false);
+      },
     );
     return () => { active = false; };
   }, [open, Dialog, onOpenChange]);
 
-  return open && Dialog ? <Dialog onOpenChange={onOpenChange} {...props} /> : null;
+  if (Dialog) return open ? <Dialog onOpenChange={onOpenChange} {...props} /> : null;
+  // Hidden during a retry, so a second failure is announced again.
+  return failed && !open ? <p role="alert" className={`${styles.glass} ${styles.notice}`}>Search could not load. Reload the page to try again.</p> : null;
 }
