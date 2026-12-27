@@ -48,6 +48,12 @@ test("caps displayed groups while keeping counts of all hits", () => {
   ]);
 });
 
+test("lists months newest first, so the oldest are the ones cut", () => {
+  const monthsFor = (query: string) => searchPalette(items, query).groups.find(({ kind }) => kind === "month")!.items.map(({ title }) => title);
+  assert.deepEqual(monthsFor(""), ["December 2026", "November 2026", "October 2026"]);
+  assert.deepEqual([monthsFor("contrib")[0], monthsFor("contrib").at(-1)], ["December 2026", "January 2026"]);
+});
+
 test("treats regex metacharacters as literal query text", () => {
   for (const term of ["C++", "[draft]"]) {
     const { groups, count } = searchPalette(items, term);
