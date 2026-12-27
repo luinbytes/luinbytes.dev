@@ -182,3 +182,20 @@ test("every ledge at rest on screen collects snow, and one in another section wa
   snow.setLedges(boxes);
   assert.deepEqual(depths(), [home, list, line]);
 });
+
+test("a ball its neighbour nudges past the end of the ledge does not hang there", () => {
+  const { snow, roll, pick, drag, run, release } = world();
+  const end = 179; // the ledge runs from 21 for 158 cells
+  roll(25, 35);
+  roll(175, 165);
+  const drop = (i: number, x: number) => {
+    const { x: from } = pick(i);
+    drag([[from, 30], [x, 30]]);
+    run(0.2);
+    release();
+    run(2);
+  };
+  drop(1, end - 6);
+  drop(0, end - 1);
+  assert.ok(stacks(snow).every(({ x }) => x <= end), "a ball rests past the end");
+});

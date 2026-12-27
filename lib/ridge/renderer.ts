@@ -214,7 +214,7 @@ export function createRidgeRenderer(canvas: HTMLCanvasElement, { weeks }: { week
         b += (haze[2] - b) * m;
       }
     }
-    if (palette.stars && ty < 0.35 && !(covered && disc.phase !== null)) {
+    if (palette.stars && ty < 0.35 && !covered) {
       const h = Math.sin(x * 12.9898 + y * 78.233 + Math.floor(cam * W * 0.25) * 12.9898) * 43758.5;
       if (h - Math.floor(h) > 0.996) {
         r += (255 - r) * 0.7 * palette.stars;

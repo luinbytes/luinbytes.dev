@@ -8,7 +8,7 @@
   background-attachment: fixed;
 }
 
-.mark { composes: mark from "./chrome.module.css"; }
+.mark { composes: mark from "./chrome.module.css"; display: inline-block; }
 
 .main { width: min(100%, 40rem); margin-top: 72px; }
 .main:focus { outline: none; }
@@ -35,6 +35,7 @@
 .card p { margin: 0; color: var(--dim); line-height: 1.7; }
 .card > p { margin-bottom: 24px; }
 .card section + section { margin-top: 24px; }
+.card section p + p { margin-top: 12px; }
 .card h2 { margin: 0 0 6px; font-size: 16px; font-weight: 650; }
 .card a { color: var(--accent); text-underline-offset: 3px; }
 

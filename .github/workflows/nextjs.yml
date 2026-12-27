@@ -132,8 +132,9 @@ jobs:
         with:
           path: ./out
 
+  # Its own status check, so a failed `refresh` (build then uses the committed snapshot) does not skip it.
   deploy:
-    if: github.ref == 'refs/heads/master'
+    if: ${{ !cancelled() && github.ref == 'refs/heads/master' && needs.build.result == 'success' && needs.browser.result == 'success' }}
     permissions:
       pages: write
       id-token: write

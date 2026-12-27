@@ -129,6 +129,19 @@ class ChristmasTests(unittest.TestCase):
         swipe(bar["y"] - 120)
         expect(current).to_have_text("Activity")
 
+    def test_the_hat_keeps_its_size_without_css_round(self) -> None:
+        page = self.new_page(viewport={"width": 1440, "height": 900}, color_scheme="dark")
+        page.clock.set_fixed_time(CHRISTMAS)
+
+        def without_round(route) -> None:
+            response = route.fetch()
+            route.fulfill(response=response, body=response.text().replace("round(", "unsupported("))
+
+        page.route("**/*.css", without_round)
+        self.goto_home(page)
+        em = page.get_by_role("heading", name="Lu", exact=True).evaluate("el => parseFloat(getComputedStyle(el).fontSize)")
+        self.assertAlmostEqual(page.locator("[data-hat]").bounding_box()["width"], em * 0.277, delta=0.5)
+
 
 if __name__ == "__main__":
     unittest.main()

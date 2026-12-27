@@ -2,7 +2,7 @@ import assert from "node:assert/strict";
 import test from "node:test";
 
 import type { GithubData } from "@/lib/github-data";
-import { buildPaletteItems, searchPalette } from "../lib/palette-search.ts";
+import { buildPaletteItems, searchPalette, wordStart } from "../lib/palette-search.ts";
 
 const months = Array.from({ length: 13 }, (_, index) => {
   const month = new Date(Date.UTC(2025, 11 + index, 1));
@@ -59,4 +59,16 @@ test("treats regex metacharacters as literal query text", () => {
 
 test("returns no groups for a query with no matches", () => {
   assert.deepEqual(searchPalette(items, "zzz"), { groups: [], count: 0, term: "zzz" });
+});
+
+test("a month with one contribution is singular", () => {
+  const [one, many] = [1, 1204].map((total) => buildPaletteItems([], [{ ...months[0], total }]).at(-1)!.subtitle);
+  assert.equal(one, "1 contribution");
+  assert.equal(many, "1,204 contributions");
+});
+
+test("the highlight lands on the word that ranked the subtitle", () => {
+  assert.equal("PipeWire + WirePlumber".toLowerCase().search(wordStart("wire")), 11);
+  assert.equal("a [draft] in c++".search(wordStart("[draft]")), 2);
+  assert.equal("contributions to inspectra".search(wordStart("spectra")), -1);
 });

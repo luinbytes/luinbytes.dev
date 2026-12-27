@@ -39,7 +39,7 @@ const server = createServer(async (request, response) => {
   }
   let pathname;
   try {
-    pathname = decodeURIComponent(new URL(request.url, "http://localhost").pathname);
+    pathname = decodeURIComponent(new URL(request.url.replace(/^\/+/, "/"), "http://localhost").pathname);
   } catch {
     response.writeHead(400).end();
     return;

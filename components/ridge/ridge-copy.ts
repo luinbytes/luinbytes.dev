@@ -19,7 +19,7 @@ export function stopFromHash(hash: string): StopIndex | null {
   return STOPS.find(({ index }) => stopHash(index) === key)?.index ?? null;
 }
 
-const plural = (n: number, word: string) => `${number.format(n)} ${word}${n === 1 ? "" : "s"}`;
+export const plural = (n: number, word: string) => `${number.format(n)} ${word}${n === 1 ? "" : "s"}`;
 
 /** The Ridge headline: a finding about the current month, claimed as the steepest only when its daily rate beats every other month. */
 export function ridgeHeadline(data: GithubData): { lead: string; total: string; rest: string } {
