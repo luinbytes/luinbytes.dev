@@ -516,7 +516,7 @@ class ProductionTests(unittest.TestCase):
         expect(page).to_have_title("Privacy Policy | Lu")
         expect(page.get_by_role("heading", name="Privacy Policy")).to_be_visible()
         expect(page.get_by_role("heading", name="Lumi Health")).to_have_count(0)
-        expect(page.get_by_text("21 Dec 2026")).to_be_visible()
+        expect(page.get_by_text("27 Dec 2026")).to_be_visible()
         expect(page.get_by_role("heading", name="Bitcrush and Afterglow watch faces")).to_be_visible()
         expect(page.get_by_text(re.compile(r"watch faces for Wear OS collect nothing"))).to_be_visible()
         expect(page.locator("section#watch-faces h2")).to_have_text("Bitcrush and Afterglow watch faces")
@@ -668,3 +668,13 @@ class ProductionTests(unittest.TestCase):
                 status, _, body = self.request("/" + str(link.relative_to(Path("out").resolve())))
                 self.assertEqual(status, 403)
                 self.assertNotIn(b"outside-export-sentinel", body)
+
+    def test_patter_privacy_page_keeps_its_styles_under_the_policy(self) -> None:
+        page = self.new_page()
+        errors = []
+        page.on("console", lambda message: errors.append(message.text) if message.type == "error" else None)
+        page.goto(f"{self.base_url}/patter/privacy.html")
+        expect(page.get_by_role("heading", name="Patter Privacy Policy")).to_be_visible()
+        # 42em at the default 16px.
+        expect(page.locator("body")).to_have_css("max-width", "672px")
+        self.assertEqual(errors, [])
