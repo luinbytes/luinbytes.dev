@@ -678,3 +678,29 @@ class ProductionTests(unittest.TestCase):
         # 42em at the default 16px.
         expect(page.locator("body")).to_have_css("max-width", "672px")
         self.assertEqual(errors, [])
+
+    def test_home_links_outside_the_home_take_a_44px_tap(self) -> None:
+        page = self.new_page(viewport={"width": 390, "height": 844}, is_mobile=True, has_touch=True)
+        for path in ("/privacy", "/missing"):
+            with self.subTest(path=path):
+                page.goto(f"{self.base_url}{path}")
+                link = page.get_by_role("link", name="Lu", exact=True)
+                self.assertGreaterEqual(link.bounding_box()["height"], 44)
+                self.assertTrue(link.evaluate("""el => {
+                    const { left, right, top, bottom } = el.getBoundingClientRect();
+                    return [top + 1, bottom - 1].every(y => document.elementFromPoint((left + right) / 2, y) === el);
+                }"""))
+
+    def test_glass_blurs_what_is_behind_it(self) -> None:
+        page = self.new_page(color_scheme="light")
+        page.goto(f"{self.base_url}/missing")
+        expect(page.get_by_role("link", name="Back to the ridge")).to_have_css("backdrop-filter", "blur(16px)")
+        self.goto_home(page)
+        expect(page.locator("[data-tip]")).to_have_css("backdrop-filter", "blur(16px)")
+        expect(page.locator("nav a span").first).to_have_css("backdrop-filter", "blur(12px)")
+
+    def test_section_titles_share_one_size_cap_on_short_wide_screens(self) -> None:
+        page = self.new_page(viewport={"width": 1280, "height": 450}, reduced_motion="reduce")
+        self.goto_home(page)
+        for name in ("Projects", "Contact"):
+            expect(page.locator("main h2", has_text=name)).to_have_css("font-size", "99px")
