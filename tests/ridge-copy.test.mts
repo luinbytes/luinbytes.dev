@@ -31,19 +31,40 @@ test("ridgeHeadline claims the steepest climb only when the current month's dail
   const flat = ridgeHeadline(data("2026-11-30", [50, 1]));
   assert.equal(flat.lead, "December so far: ");
   assert.equal(flat.rest, " contribution in 1 day.");
+
+  // The rate decides, not the total: 5 a day for two days beats 1 a day for thirty.
+  const lead = (start: string, days: number[]) => ridgeHeadline(data(start, days)).lead;
+  assert.equal(lead("2026-11-01", [...Array<number>(30).fill(1), 5, 5]), "December is the steepest climb yet: ");
+  // A tie is not a new steepest, and older months than the last count too.
+  assert.equal(lead("2026-11-30", [1, 1]), "December so far: ");
+  assert.equal(lead("2026-10-31", [9, ...Array<number>(30).fill(0), 1]), "December so far: ");
 });
 
-test("weekLabel counts whole weeks from the calendar start", () => {
+/** Runs `check` on a clock behind UTC and one ahead of it: CI's own clock is UTC, where reading a date in local time passes. */
+function eitherSideOfUtc(check: () => void) {
+  const zone = process.env.TZ;
+  try {
+    for (const tz of ["America/Los_Angeles", "Pacific/Auckland"]) {
+      process.env.TZ = tz;
+      check();
+    }
+  } finally {
+    if (zone === undefined) delete process.env.TZ;
+    else process.env.TZ = zone;
+  }
+}
+
+test("weekLabel counts whole weeks from the calendar start", () => eitherSideOfUtc(() => {
   assert.equal(weekLabel("2025-12-07", 0), "7 Dec");
   assert.equal(weekLabel("2025-12-07", 4), "4 Jan");
   assert.equal(weekLabel("2025-12-07T00:30:00Z", 4), "4 Jan");
-});
+}));
 
-test("shortDate formats ISO dates and timestamps in UTC", () => {
+test("shortDate formats ISO dates and timestamps in UTC", () => eitherSideOfUtc(() => {
   assert.equal(shortDate("2026-12-09"), "9 Dec");
   assert.equal(shortDate("2026-12-09T00:30:00Z", true), "9 Dec 2026");
   assert.equal(shortDate("2026-12-09T23:30:00Z", true), "9 Dec 2026");
-});
+}));
 
 test("wheel gesture steps once, then waits for the gesture to end", () => {
   const wheel = createWheelGesture({ threshold: 60, gap: 200 });

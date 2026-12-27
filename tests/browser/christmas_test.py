@@ -113,7 +113,7 @@ class ChristmasTests(unittest.TestCase):
                 self.assertTrue(hat["y"] < top < hat["y"] + hat["height"])
 
     def test_a_finger_rolls_snow_without_changing_section(self) -> None:
-        page = self.december(viewport={"width": 390, "height": 844}, has_touch=True, is_mobile=True)
+        page = self.december(viewport={"width": 390, "height": 844}, has_touch=True, is_mobile=True, reduced_motion="reduce")
         bar = page.locator('[data-stop="0"] button').bounding_box()
         cdp = page.context.new_cdp_session(page)
 
@@ -124,8 +124,15 @@ class ChristmasTests(unittest.TestCase):
             cdp.send("Input.dispatchTouchEvent", {"type": "touchEnd", "touchPoints": []})
 
         current = page.locator("nav a[aria-current]")
+        # Under reduced motion nothing but a rolled ball redraws the canvas.
+        canvas = "document.querySelector('canvas').toDataURL()"
+        page.evaluate("document.fonts.ready")
+        page.evaluate(AT_REST)
+        untouched = page.evaluate(canvas)
         swipe(bar["y"] - 12)
         expect(current).to_have_text("Home")
+        page.evaluate(AT_REST)
+        self.assertTrue(page.evaluate(canvas) != untouched, "the finger rolled no snow")
         swipe(bar["y"] - 120)
         expect(current).to_have_text("Activity")
 

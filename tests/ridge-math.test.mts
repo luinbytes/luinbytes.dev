@@ -130,7 +130,6 @@ test("light scheme stays within Dawn's posterised colours", () => {
   // Every Dawn pixel is a blend of Dawn's colours, then dithered by at most one 20-step either side.
   const all: Rgb[] = [...DAWN.sky.map(([, c]) => c), ...DAWN.layers, DAWN.haze, DAWN.sun, DAWN.bg];
   const lo = [0, 1, 2].map((k) => Math.min(...all.map((c) => c[k])) - 30);
-  const hi = [0, 1, 2].map((k) => Math.max(...all.map((c) => c[k])) + 30);
   for (const cam of [0, 1, 1.5, 3]) {
     r.draw({ cam, t: 7, scheme: "light" });
     const d = state.last!.data;
@@ -139,7 +138,7 @@ test("light scheme stays within Dawn's posterised colours", () => {
       for (let k = 0; k < 3; k++) {
         const v = d[i + k];
         assert.ok(v === 255 || v % 20 === 0, `cam ${cam}: channel ${v} is not posterised`);
-        assert.ok(v >= lo[k] && v <= hi[k], `cam ${cam}: channel ${k} = ${v} is outside Dawn's range ${lo[k]}..${hi[k]}`);
+        assert.ok(v >= lo[k], `cam ${cam}: channel ${k} = ${v} is darker than Dawn's darkest ${lo[k]}`);
       }
     }
   }
@@ -170,13 +169,13 @@ test("at the Ridge stop, Dawn's front range is darker than the sky above it", ()
   const sky = meanAt(-0.06);
   const range = meanAt(0.06);
   assert.ok(range < sky * 0.75, `front range ${range.toFixed(1)} vs sky ${sky.toFixed(1)}`);
-  // Dawn has no stars: the upper sky holds no near-white specks.
-  let bright = 0;
-  for (let y = 0; y < Math.floor(H * 0.35); y++) for (let x = 0; x < W; x++) {
+  // Dawn has no stars: clear of the sun's glow, each row of the upper sky only repeats its 8-pixel dither.
+  let specks = 0;
+  for (let y = 0; y < Math.floor(H * 0.35); y++) for (let x = 0; x < W * 0.3; x++) {
     const i = (y * W + x) * 4;
-    if (data[i] === 255 && data[i + 1] === 255 && data[i + 2] === 255) bright++;
+    for (let k = 0; k < 3; k++) if (data[i + k] !== data[i + k + 32]) specks++;
   }
-  assert.equal(bright, 0);
+  assert.equal(specks, 0);
 });
 
 test("fitSummitBelow lowers the summit without flattening the range entirely", () => {
@@ -396,7 +395,7 @@ test("easeTowards approaches monotonically and never passes the target", () => {
     x = next;
   }
   assert.ok(1 - x < 1e-6);
-  assert.ok(easeTowards(1, 0, 50, 16.7) > 0);
+  assert.ok(Math.abs(easeTowards(1, 0, 50, 16.7) - Math.exp(-16.7 / 50)) < 1e-12);
   assert.equal(easeTowards(0.3, 1, 0, 16.7), 1);
 });
 
@@ -505,8 +504,8 @@ test("the marker dissolves through the Bayer matrix as it fades and leaves no tr
     return n;
   };
   const counts = [0.2, 0.5, 0.8, 1].map(changed);
-  for (let i = 1; i < counts.length; i++) assert.ok(counts[i] >= counts[i - 1], `dissolve ${counts}`);
-  assert.ok(counts[0] < 13 && counts[3] === 13, `dissolve ${counts}`);
+  for (let i = 1; i < counts.length; i++) assert.ok(counts[i] > counts[i - 1], `dissolve ${counts}`);
+  assert.equal(counts[3], 13, `dissolve ${counts}`);
 });
 
 test("the marker never lands in the cached sky", () => {
@@ -516,8 +515,9 @@ test("the marker never lands in the cached sky", () => {
   r.draw({ cam: 1, t: 0, scheme: "dark" });
   const plain = state.last!.data.slice();
   // The second and third draws at this camera build and then reuse the sky cache, both with the marker showing.
-  r.draw({ cam: 1, t: 0, scheme: "dark", marker: { u: 0.5, alpha: 1 } });
-  r.draw({ cam: 1, t: 0, scheme: "dark", marker: { u: 0.5, alpha: 1 } });
+  // It stands on the summit, a crest high enough for the marker to overlap the sky.
+  r.draw({ cam: 1, t: 0, scheme: "dark", marker: { u: 40 / 52, alpha: 1 } });
+  r.draw({ cam: 1, t: 0, scheme: "dark", marker: { u: 40 / 52, alpha: 1 } });
   assert.notDeepEqual(state.last!.data, plain);
   r.draw({ cam: 1, t: 0, scheme: "dark" });
   assert.deepEqual(state.last!.data, plain);

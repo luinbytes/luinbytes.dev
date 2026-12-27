@@ -201,6 +201,7 @@ class ProductionTests(unittest.TestCase):
         stop = page.get_by_role("region", name=name, exact=True)
         waypoint = page.get_by_role("navigation", name="Sections").get_by_role("link", name=name, exact=True)
         expect(stop.get_by_role("heading")).to_be_visible()
+        expect(stop).not_to_have_attribute("inert", "")
         expect(waypoint).to_have_attribute("aria-current", "step")
         expected_fragment = f"#{name.lower()}" if fragment is None else fragment
         expect(page).to_have_url(f"{self.base_url}/{expected_fragment}")
@@ -379,8 +380,7 @@ class ProductionTests(unittest.TestCase):
                 expect(search).to_be_focused()
                 search.press_sequentially(name)
                 expect(palette.get_by_role("option", selected=True).locator("b")).to_have_text(name)
-                expect(palette.get_by_text("Opens in", exact=True)).to_be_visible()
-                expect(palette.get_by_text("Projects", exact=True).last).to_be_visible()
+                expect(palette.locator('dt:text-is("Opens in") + dd')).to_have_text("Projects")
                 search.press("Enter")
                 expect(palette).to_be_hidden()
                 self.assert_stop(page, "Projects")
@@ -483,6 +483,15 @@ class ProductionTests(unittest.TestCase):
                     document: document.documentElement.scrollWidth,
                     body: document.body.scrollWidth,
                 })"""), {"viewport": 360, "document": 360, "body": 360})
+                # The stops clip what is too wide instead of scrolling the page, so measure the boxes and the text themselves.
+                self.assertEqual(page.evaluate("""() => {
+                    const outside = ({ width, left, right }) => width > 0 && (left < -0.5 || right > innerWidth + 0.5);
+                    const text = document.createRange();
+                    return [...document.querySelectorAll('header, header *, nav, nav *, main section:not([inert]) *')].filter(el => {
+                        text.selectNodeContents(el);
+                        return outside(el.getBoundingClientRect()) || (el.closest('section') && outside(text.getBoundingClientRect()));
+                    }).map(el => `${el.localName}: ${el.textContent.trim().slice(0, 30)}`);
+                }"""), [])
 
     def test_skip_link_is_first_and_focuses_home(self) -> None:
         page = self.new_page(reduced_motion="reduce")

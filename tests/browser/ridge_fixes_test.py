@@ -420,7 +420,9 @@ class RidgeFixesTests(unittest.TestCase):
         for m in between:
             self.assertEqual(m["n"], 8)
             self.assertEqual(m["cy"], self.crest_row(page, m["cx"]), f"off the ridge at column {m['cx']}")
-        # The readout rides along with the marker and names week B.
+        # The readout rides along with the marker (on the exact crest, the marker on its pixel column) and names week B.
+        for s in samples:
+            self.assertTrue(-0.5 <= s["tip"]["x"] - 14 - s["marker"]["cx"] * 4 < 4.5, f"readout {s['tip']['x']} vs marker column {s['marker']['cx']}")
         tips = [s["tip"]["x"] for s in samples]
         self.assertEqual(tips, sorted(tips))
         expect(page.locator("[data-tip]")).to_contain_text(contributions(WEEKS[b]))
@@ -468,6 +470,7 @@ class RidgeFixesTests(unittest.TestCase):
         opacity = [f["tip"]["opacity"] for f in frames]
         self.assertEqual(frames[-1]["tip"]["opacity"], 0)
         self.assertEqual(xs, sorted(xs, reverse=True), "readout reversed while the camera eased out")
+        self.assertGreater(xs[0] - xs[-1], 50, "readout did not ride off with the range")
         self.assertEqual(opacity, sorted(opacity, reverse=True), "readout flickered while fading out")
         self.assertGreaterEqual(sum(0 < o < 0.9 for o in opacity), 3, f"readout popped out: {opacity}")
         self.assertIsNone(self.marker(page))
@@ -584,7 +587,7 @@ class RidgeFixesTests(unittest.TestCase):
         frames = page.evaluate("window.__frames")
         self.assertEqual((frames[0]["tip"]["opacity"], frames[0]["marker"]), (0, None), "sampling started after the move")
         self.assertEqual({f["tip"]["opacity"] for f in frames}, {0, 1}, "readout faded in under reduced motion")
-        self.assertEqual(frames[-1]["marker"]["n"], 8, "marker dissolved in under reduced motion")
+        self.assertEqual({f["marker"]["n"] for f in frames if f["marker"]}, {8}, "marker dissolved in under reduced motion")
         page.evaluate(SAMPLE_FRAMES, [list(MARKER_RING["dark"]), {"column": column_b}])
         page.mouse.move(bx, by)
         frames = page.evaluate("window.__frames")
@@ -713,24 +716,28 @@ class RidgeFixesTests(unittest.TestCase):
     def test_wheel_scrolls_a_tall_stop_instead_of_walking(self) -> None:
         page = self.new_page(viewport={"width": 844, "height": 390}, reduced_motion="reduce")
         self.goto_home(page)
-        self.walk(page, 3)
+        # Activity, not the last stop: there is a next one for the wheel to walk to.
+        self.walk(page, 1)
         hash_before = page.evaluate("location.hash")
         page.mouse.move(422, 200)
         page.mouse.wheel(0, 240)
-        page.wait_for_function("() => document.querySelector('main section[data-stop=\"3\"]').scrollTop > 0")
+        page.wait_for_function("() => document.querySelector('main section[data-stop=\"1\"]').scrollTop > 0")
         self.assertEqual(page.evaluate("location.hash"), hash_before)
-        expect(page.locator('main section[data-stop="3"]:not([inert])')).to_have_count(1)
+        expect(page.locator('main section[data-stop="1"]:not([inert])')).to_have_count(1)
 
     # 2. The header home link hands focus to the first stop's heading.
     def test_home_link_moves_focus_to_the_first_heading(self) -> None:
         page = self.new_page(reduced_motion="reduce")
         self.goto_home(page)
-        self.walk(page, 3)
         mark = page.locator("header a[href]")
+        # A click that leaves focus elsewhere, then the keyboard, where the mark itself holds the focus.
+        self.walk(page, 3)
+        mark.evaluate("el => el.click()")
+        expect(self.stop(page, 0).get_by_role("heading")).to_be_focused()
+        self.walk(page, 3)
         mark.focus()
         page.keyboard.press("Enter")
         expect(self.stop(page, 0).get_by_role("heading")).to_be_focused()
-        expect(mark).not_to_be_focused()
 
     # 3. A direct jump leaves the stops it passes inert.
     def test_direct_jump_keeps_passed_stops_inert(self) -> None:
@@ -786,6 +793,24 @@ class RidgeFixesTests(unittest.TestCase):
         # The arrows stepped weeks, not stops.
         self.assertEqual(page.evaluate("location.hash"), hash_before)
         expect(page.locator('main section[data-stop="1"]:not([inert])')).to_have_count(1)
+
+    def test_week_readout_returns_when_search_closes(self) -> None:
+        page = self.new_page(viewport={"width": 1440, "height": 900}, reduced_motion="reduce")
+        self.goto_home(page, "#activity")
+        tip = page.locator("[data-tip]")
+        page.keyboard.press("Tab")  # Keyboard focus: a script's own focus() may not show the readout.
+        page.get_by_role("slider", name="Weekly contributions").focus()
+        expect(tip).to_have_css("opacity", "1")
+        page.keyboard.press("Control+k")
+        palette = page.get_by_role("dialog", name="Go anywhere")
+        expect(palette).to_be_visible()
+        # Over the open search the pointer names no week, so the readout goes.
+        page.mouse.move(700, 300)
+        page.mouse.move(720, 400)
+        expect(tip).to_have_css("opacity", "0")
+        page.keyboard.press("Escape")
+        expect(palette).to_have_count(0)
+        expect(tip).to_have_css("opacity", "1")
 
     def test_activity_stats_name_their_period(self) -> None:
         # The headline covers this month; the stats under it cover the year. With and without the script.
@@ -881,10 +906,16 @@ class RidgeFixesTests(unittest.TestCase):
             with self.subTest(scheme=scheme):
                 errors: list[str] = []
                 page = self.phone(scheme, errors)
-                page.route(re.compile(r".*/assets/index-[^/]+\.(js|css)$"), lambda route: route.fulfill(
-                    status=200, body="", content_type="text/css" if route.request.url.endswith(".css") else "text/javascript"))
+                emptied = set()
+
+                def empty(route) -> None:
+                    suffix = route.request.url.rsplit(".", 1)[1]
+                    emptied.add(suffix)
+                    route.fulfill(status=200, body="", content_type="text/css" if suffix == "css" else "text/javascript")
+                page.route(re.compile(r".*/assets/index-[^/]+\.(js|css)$"), empty)
                 # goto waits for load, which follows module script execution: the empty script has run by then.
                 self.assertEqual(page.goto(f"{self.base_url}/").status, 200)
+                self.assertEqual(emptied, {"js", "css"})
                 expect(page.locator("[data-home]:not([data-ready])")).to_have_count(1)
                 self.assert_backdrop(page)
                 self.assertEqual(errors, [])
@@ -1126,7 +1157,7 @@ class RidgeFixesTests(unittest.TestCase):
         self.goto_home(page, "#projects")
         expect(page.locator("[data-repos]")).to_have_attribute("data-repos", "fallback")
         wait = page.evaluate("JSON.parse(sessionStorage.getItem('luinbytes:live-repos:cooldown:v1')) - Date.now()")
-        self.assertTrue(100_000 < wait <= 120_000, wait)
+        self.assertEqual(wait, 120_000)
         page.reload()
         expect(page.locator("[data-home][data-ready]")).to_have_count(1)
         # Fallback is decided after the cooldown check, so by now the reload has chosen not to ask.
@@ -1518,10 +1549,18 @@ class RidgeFixesTests(unittest.TestCase):
                 slider = page.get_by_role("slider", name="Weekly contributions")
                 expect(slider).to_be_focused()
                 expect(slider).to_have_attribute("aria-valuetext", f"{label}: {contributions(sum(days))}")
+                page.evaluate("async () => { await document.fonts.ready; }")
+                page.evaluate(NEXT_FRAME)
+                lit = page.evaluate(READ_CANVAS)
                 # Stepping to a week puts the month away.
                 page.keyboard.press("ArrowRight")
                 expect(slider).to_have_attribute("aria-valuetext", re.compile("^Week of "))
                 expect(tip.locator("div").first).to_have_text(re.compile("^Week of "))
+                if motion == "reduce":
+                    # Back on the month's busiest week, the marker stands where it did and the range is still: only the light has gone.
+                    page.keyboard.press("ArrowLeft")
+                    page.evaluate(NEXT_FRAME)
+                    self.assertNotEqual(page.evaluate(READ_CANVAS), lit, "the month was never lit on the range")
 
 
 if __name__ == "__main__":

@@ -3,7 +3,7 @@ import { execFileSync, spawnSync } from "node:child_process";
 import { copyFileSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { delimiter, join } from "node:path";
-import test from "node:test";
+import test, { type TestContext } from "node:test";
 import {
   busiestDay,
   currentMonth,
@@ -87,19 +87,25 @@ test("relativeDay uses local calendar days across a year boundary", () => {
   assert.equal(relativeDay("2025-01-02", now), "2 Jan");
 });
 
-test("relativeDay handles daylight saving transitions", () => {
+/** Puts TZ back once a test that changes it is over. */
+function restoreZoneAfter(t: TestContext) {
+  const originalZone = process.env.TZ;
+  t.after(() => {
+    if (originalZone === undefined) delete process.env.TZ;
+    else process.env.TZ = originalZone;
+  });
+}
+
+test("relativeDay handles daylight saving transitions", (t) => {
+  restoreZoneAfter(t);
+  process.env.TZ = "America/New_York"; // the clocks change on these dates here, and never on a UTC runner
   assert.equal(relativeDay(new Date(2024, 2, 9, 23, 59).toISOString(), new Date(2024, 2, 10, 0, 1)), "yesterday");
   assert.equal(relativeDay(new Date(2024, 2, 10, 0, 1).toISOString(), new Date(2024, 2, 11, 0, 1)), "yesterday");
   assert.equal(relativeDay(new Date(2024, 10, 3, 0, 1).toISOString(), new Date(2024, 10, 4, 0, 1)), "yesterday");
 });
 
 test("relativeDay puts the same push on each visitor's local calendar", (t) => {
-  const originalZone = process.env.TZ;
-  t.after(() => {
-    if (originalZone === undefined) delete process.env.TZ;
-    else process.env.TZ = originalZone;
-  });
-
+  restoreZoneAfter(t);
   const pushedAt = "2026-12-09T00:30:00Z";
   const now = new Date("2026-12-09T08:30:00Z");
   const later = new Date("2027-01-10T12:00:00Z");
@@ -208,7 +214,7 @@ test("the snapshot fetcher retains the 14 most recent pushes and rejects noncons
   });
   assert.equal(rejected.status, 1);
   assert.equal(rejected.stderr, "GitHub stats refresh failed: unexpected TypeError.\n");
-  assert.ok(!rejected.stderr.includes("SYNTHETIC") && !rejected.stdout.includes("SYNTHETIC"));
+  assert.ok(!rejected.stdout.includes("SYNTHETIC"));
   assert.equal(readFileSync(output, "utf8"), snapshot);
 });
 
@@ -233,8 +239,14 @@ test("snapshot validation rejects out-of-range calendar lengths and invalid star
 });
 
 test("snapshot validation requires non-negative safe integers for every count", () => {
+  const { days: counts } = githubData.calendar;
+  const busiest = counts.indexOf(Math.max(...counts));
+  const other = busiest ? 0 : 1;
   for (const value of [-1, 0.5, Number.MAX_SAFE_INTEGER + 1, "1"]) {
-    const days = [value, ...githubData.calendar.days.slice(1)];
+    // Another day makes up the difference, so the days still add up and only the bad count can fail.
+    const days: unknown[] = [...counts];
+    days[busiest] = value;
+    days[other] = counts[other] + counts[busiest] - Number(value);
     assert.equal(isValidGithubSnapshot({ ...githubData, calendar: { ...githubData.calendar, days } }), false);
     for (const field of Object.keys(githubData.totals)) {
       assert.equal(isValidGithubSnapshot({ ...githubData, totals: { ...githubData.totals, [field]: value } }), false);
@@ -402,7 +414,10 @@ test("REST validation rejects malformed bodies and skips private repos", () => {
   assert.equal(reposFromRest("[]", "luinbytes"), null);
   assert.equal(reposFromRest([...ok, { ...ok[0], name: 7 }], "luinbytes"), null);
   assert.equal(reposFromRest([...ok, { ...ok[0], pushed_at: "soon" }], "luinbytes"), null);
-  assert.equal(reposFromRest([...ok, { ...ok[0], description: { html: "<b>" } }], "luinbytes"), null);
+  // Its own name and address, so only the field that is not text can fail.
+  const extra = restItem(renamed(sixteen[0] as Repo, "extra"));
+  assert.equal(reposFromRest([...ok, { ...extra, description: { html: "<b>" } }], "luinbytes"), null);
+  assert.equal(reposFromRest([...ok, { ...extra, language: 7 }], "luinbytes"), null);
   assert.equal(reposFromRest([{ ...ok[0], html_url: "https://evil.example/repo-0" }], "luinbytes"), null);
   const withPrivate = reposFromRest([restItem({ ...sixteen[0], name: "secret", url: "https://github.com/luinbytes/secret" }, { private: true }), ...ok], "luinbytes");
   assert.ok(withPrivate && !withPrivate.some((repo) => repo.name === "secret"));
@@ -468,9 +483,10 @@ test("live repos are cached for ten minutes and revalidated with the ETag", asyn
 test("live repos fall back to the snapshot on errors, rate limits, timeouts and bad JSON", async (t) => {
   t.mock.timers.enable({ apis: ["setTimeout"] });
   const cases: [string, Response | Error | "hang"][] = [
-    ["rate limit", new Response('{"message":"API rate limit exceeded"}', { status: 403 })],
-    ["too many requests", new Response("", { status: 429 })],
-    ["server error", new Response("", { status: 502 })],
+    // Good bodies, so only the status turns these away.
+    ["rate limit", new Response(restBody(), { status: 403 })],
+    ["too many requests", new Response(restBody(), { status: 429 })],
+    ["server error", new Response(restBody(), { status: 502 })],
     ["malformed JSON", new Response("{not json", { status: 200 })],
     ["wrong shape", new Response('{"items":[]}', { status: 200 })],
     ["offline", new TypeError("Failed to fetch")],
@@ -535,12 +551,13 @@ test("a malformed cache is ignored, so a failed refresh keeps the snapshot", asy
   }
 });
 
-test("a rate limit starts a cooldown that skips requests until it ends", async () => {
+// GitHub answers a spent limit with either status.
+for (const status of [403, 429]) test(`a ${status} rate limit starts a cooldown that skips requests until it ends`, async () => {
   const { storage, store } = memoryStorage();
   let clock = 1_000_000;
   const now = () => clock;
   const { fetch, calls } = fakeFetch([
-    new Response("", { status: 429, headers: { "Retry-After": "120" } }),
+    new Response("", { status, headers: { "Retry-After": "120" } }),
     new Response(restBody(), { status: 200 }),
   ]);
   assert.equal(await loadLiveRepos("luinbytes", { fetch, storage, now }), null);
