@@ -669,6 +669,12 @@ class ProductionTests(unittest.TestCase):
                 self.assertEqual(status, 403)
                 self.assertNotIn(b"outside-export-sentinel", body)
 
+    def test_preview_keeps_the_path_after_a_double_slash(self) -> None:
+        status, _, body = self.request("//privacy")
+        self.assertEqual(status, 200)
+        self.assertTrue(b"<title>Privacy Policy | Lu</title>" in body)
+        self.assertEqual(self.request("//missing")[0], 404)
+
     def test_patter_privacy_page_keeps_its_styles_under_the_policy(self) -> None:
         page = self.new_page()
         errors = []
