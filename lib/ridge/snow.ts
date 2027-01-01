@@ -1,10 +1,7 @@
-// The Christmas snow: flakes that fall over the scene and settle on ledges (the search bar, the repo list and so on), and the snowballs rolled out of it.
+// The snow: flakes that fall over the scene and settle on ledges (the search bar, the repo list and so on), and the snowballs rolled out of it.
 // Everything is in the renderer's low-res pixels ("cells") and seconds. No canvas or DOM here.
 
 import { BAYER, PIXEL, WHITE, clamp01, hexToRgb, mix, type Rgb, type RidgePalette } from "./math.ts";
-
-/** The theme runs from 1 December to 6 January on the visitor's clock. */
-export const isChristmas = (at: Date) => at.getMonth() === 11 || (at.getMonth() === 0 && at.getDate() <= 6);
 
 /** Snow settles this deep and no deeper; it starts at START. A crumbled ball heaps higher until it slides flat and packs down. */
 const MAX_DEPTH = 4;

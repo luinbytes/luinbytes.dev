@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import test from "node:test";
 
-import { COLLAPSE_R, createSnow, isChristmas, type Snow } from "../lib/ridge/snow.ts";
+import { COLLAPSE_R, createSnow, type Snow } from "../lib/ridge/snow.ts";
 
 // 800 x 400 px: 200 x 100 cells, with the ledge's lowest snow row at 60.
 const W = 200;
@@ -54,11 +54,6 @@ function world() {
   return { snow, run, drag, roll, pick, release: () => snow.release(now) };
 }
 const total = (snow: Snow) => depth(snow).reduce((a, b) => a + b, 0);
-
-test("the theme runs from 1 December to 6 January", () => {
-  const on = (month: number, day: number) => isChristmas(new Date(2026, month, day, 12));
-  assert.deepEqual([on(10, 30), on(11, 1), on(11, 31), on(0, 1), on(0, 6), on(0, 7)], [false, true, true, true, true, false]);
-});
 
 test("falling snow builds up on the ledge", () => {
   const { snow, run } = world();
