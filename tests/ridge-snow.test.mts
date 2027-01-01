@@ -2,6 +2,7 @@ import assert from "node:assert/strict";
 import test from "node:test";
 
 import { COLLAPSE_R, createSnow, type Snow } from "../lib/ridge/snow.ts";
+import { DUSK } from "../lib/ridge/math.ts";
 
 // 800 x 400 px: 200 x 100 cells, with the ledge's lowest snow row at 60.
 const W = 200;
@@ -15,10 +16,14 @@ function seeded() {
 }
 const stacks = (snow: Snow) => snow.ledges()[0].stacks;
 const depth = (snow: Snow) => snow.ledges()[0].depth;
-function world() {
+function world(snowing = true) {
   const snow = createSnow(seeded());
   snow.resize(W * 4, H * 4);
   snow.setLedges([{ key: "bar", stop: 0, x: 0.1, y: BASE / H, w: 0.8 }]);
+  if (snowing) {
+    snow.turn();
+    snow.step(0, 0, true); // Reduced motion: all at once.
+  }
   let now = 0;
   const run = (seconds: number, still = true) => {
     for (let t = 0; t < seconds; t += FRAME) snow.step(FRAME, 0, still);
@@ -61,6 +66,76 @@ test("falling snow builds up on the ledge", () => {
   run(60, false);
   assert.ok(total(snow) > before * 1.15, `${before} to ${total(snow)}`);
   assert.ok(Math.max(...depth(snow)) <= 4);
+});
+
+/** Steps with motion until `done`, checking that nothing jumps on the way. */
+function weather(snow: Snow, done: () => boolean) {
+  for (let t = 0; t < 40; t += FRAME) {
+    if (done()) return t;
+    const before = { cover: snow.cover(), depth: depth(snow) };
+    snow.step(FRAME, 0, false);
+    assert.ok(Math.abs(snow.cover() - before.cover) < 0.01);
+    // A flake settles at most 2 in a column twice over.
+    depth(snow).forEach((d, i) => assert.ok(Math.abs(d - before.depth[i]) <= 4.1, `column ${i}: ${before.depth[i]} to ${d}`));
+  }
+  return assert.fail("the weather never finished changing");
+}
+const flakes = (snow: Snow) => {
+  let n = 0;
+  snow.paint({ put: (_x, y) => { if (y >= 0 && y < BASE - 20) n++; }, palette: DUSK, cam: 0 });
+  return n;
+};
+
+test("snow starts with a few flakes, thickens, then settles", () => {
+  const { snow, run } = world(false);
+  assert.ok(snow.gone());
+  snow.turn();
+  run(1.5, false);
+  const first = flakes(snow);
+  assert.ok(first > 0);
+  assert.equal(snow.cover(), 0);
+  assert.equal(total(snow), 0);
+  weather(snow, () => !snow.busy());
+  assert.ok(flakes(snow) > first);
+  assert.equal(snow.cover(), 1);
+  assert.ok(total(snow) > 160);
+});
+
+test("stopping thins the fall, then melts the snow and a snowman with it", () => {
+  const { snow, roll, pick, drag, release, run } = world();
+  roll(40, 75);
+  roll(165, 130);
+  const [, right] = stacks(snow);
+  pick(0);
+  drag([[60, 30], [right.x, 30]], 2);
+  run(0.3);
+  release();
+  run(3);
+  assert.equal(stacks(snow).length, 1);
+  snow.turn();
+  run(1, false);
+  assert.equal(snow.cover(), 1); // Still falling: nothing melts yet.
+  weather(snow, () => snow.gone());
+  assert.equal(total(snow), 0);
+  assert.deepEqual(stacks(snow), []);
+  assert.ok(!snow.busy());
+  let drawn = 0;
+  snow.paint({ put: () => drawn++, palette: DUSK, cam: 0 });
+  assert.equal(drawn, 0);
+});
+
+test("turned around partway, the weather carries on from where it is", () => {
+  const { snow } = world(false);
+  snow.turn();
+  weather(snow, () => snow.cover() > 0.5);
+  snow.turn();
+  weather(snow, () => snow.cover() < 0.25);
+  assert.ok(total(snow) > 0);
+  snow.turn();
+  weather(snow, () => !snow.busy());
+  assert.equal(snow.cover(), 1);
+  snow.turn();
+  weather(snow, () => snow.gone());
 });
 
 test("a rolled ball takes the snow it crosses and coasts on past the pointer", () => {
@@ -168,6 +243,8 @@ test("every ledge at rest on screen collects snow, and one in another section wa
   snow.resize(W * 4, H * 4);
   const boxes = [{ key: "home", stop: 0, x: 0, y: 0.4, w: 1 }, { key: "list", stop: 2, x: 0, y: 0.4, w: 1 }, { key: "line", stop: null, x: 0, y: 0.9, w: 1 }];
   snow.setLedges(boxes);
+  snow.turn();
+  snow.step(0, 0, true);
   const depths = () => snow.ledges().map(({ depth }) => depth.reduce((a, b) => a + b, 0));
   const start = depths();
   for (let t = 0; t < 40; t += FRAME) snow.step(FRAME, 2, false);

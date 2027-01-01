@@ -14,7 +14,7 @@ interface SnowPlayOptions {
   host: HTMLElement;
   /** The viewport in CSS pixels. */
   size: () => { w: number; h: number };
-  /** Whether the snow is on and can be played with now. */
+  /** Whether there is snow and it can be played with now. */
   ready: () => boolean;
   /** The host's cursor when no ball is under the pointer. */
   cursor?: () => string;
@@ -22,7 +22,7 @@ interface SnowPlayOptions {
   kick: () => void;
   /** Whether the sun or moon shows at a point in CSS pixels. */
   onDisc: (x: number, y: number) => boolean;
-  /** Turns the snow on or off. */
+  /** Starts the snow, or stops it. */
   toggle: () => void;
 }
 

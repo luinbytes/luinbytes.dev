@@ -7,7 +7,7 @@ import { languageColors } from "@/lib/language-colors";
 import { PIXEL, TENT_H, createRidgeRenderer, createSkyClock, createSnow, hexToRgb, type RidgeRenderer, type Snow } from "@/lib/ridge";
 import { clamp01, easeTowards, ridgeU, smoothDamp } from "@/lib/ridge/math";
 import { startLiveRepos } from "./live-repos";
-import { SantaHat } from "./santa-hat";
+import { HAT_ROWS, SantaHat } from "./santa-hat";
 import { createSnowPlay } from "./snow-play";
 import {
   STOPS,
@@ -113,6 +113,7 @@ export function RidgeHome({ data }: { data: GithubData }) {
   const headingRefs = useRef<(HTMLHeadingElement | null)[]>([]);
   const repoRefs = useRef(new Map<string, HTMLButtonElement>());
   const markRef = useRef<HTMLAnchorElement>(null);
+  const hatRef = useRef<SVGSVGElement>(null);
   const barRef = useRef<HTMLButtonElement>(null);
   const graphRef = useRef<HTMLDivElement>(null);
   const navRef = useRef<HTMLElement>(null);
@@ -157,6 +158,9 @@ export function RidgeHome({ data }: { data: GithubData }) {
     anim.current.focusNext = () => graphRef.current;
     go(1);
   }, [data, go, weeks]);
+
+  // Under reduced motion no other frame may follow to show it.
+  useEffect(() => kickRef.current(), [hat]);
 
   // The camp mirrors the repo list, and the open repo's tent is outlined.
   useEffect(() => refreshCampRef.current(), [repos, openRepo]);
@@ -204,7 +208,7 @@ export function RidgeHome({ data }: { data: GithubData }) {
     }
     const skyNow = createSkyClock();
     const flurry = createSnow();
-    let snow: Snow | null = null; // the flurry, while it is on
+    let snow: Snow | null = null; // the flurry, from its first flake until it has melted
     const stops = stopRefs.current;
     // Summit label size and leader length, measured on resize so place() never forces layout.
     let label = { w: 0, h: 0, leader: 0, flip: false };
@@ -215,8 +219,8 @@ export function RidgeHome({ data }: { data: GithubData }) {
     // The canvas is on screen (not hidden by the static layout or moved away): only then does the sky drift.
     let onScreen = false;
     // Per-frame style writes go out only when the value changed.
-    const written = new WeakMap<HTMLElement, Record<string, string>>();
-    const write = (el: HTMLElement, prop: string, value: string) => {
+    const written = new WeakMap<HTMLElement | SVGElement, Record<string, string>>();
+    const write = (el: HTMLElement | SVGElement, prop: string, value: string) => {
       let last = written.get(el);
       if (!last) written.set(el, (last = {}));
       if (last[prop] === value) return;
@@ -395,6 +399,13 @@ export function RidgeHome({ data }: { data: GithubData }) {
       const hero = headingRefs.current[0];
       if (hero) write(hero, "--wd", `${100 + Math.min(1, cam) * 25}%`);
       if (markRef.current) write(markRef.current, "opacity", String(Math.min(1, cam * 2)));
+      const hat = hatRef.current;
+      if (hat) {
+        // Comes down onto the L a pixel row at a time once the snow lies, and lifts off again first.
+        const on = clamp01(((snow?.cover() ?? 0) - 0.6) / 0.4);
+        write(hat, "opacity", String(Math.min(1, on * 2)));
+        write(hat, "transform", `translateY(${(Math.round((on - 1) * HAT_ROWS) / HAT_ROWS) * 100}%)`);
+      }
       const summit = summitRef.current;
       if (summit && renderer) {
         const s = renderer.summit(cam);
@@ -457,6 +468,10 @@ export function RidgeHome({ data }: { data: GithubData }) {
       if (moving) play?.drop(now);
       // An idle frame is a whole drift beat long, past dt's cap for the camera.
       snow?.step(Math.min(100, a.last ? now - a.last : 16.7) / 1000, a.cam, a.reduce);
+      if (snow?.gone()) {
+        snow = null;
+        setHat(false);
+      }
       draw();
       place();
       a.last = now;
@@ -476,9 +491,12 @@ export function RidgeHome({ data }: { data: GithubData }) {
       kick,
       onDisc: (x, y) => !!renderer?.onDisc(x / vw, y / vh, a.cam),
       toggle: () => {
-        snow = snow ? null : flurry;
-        fitSnow();
-        setHat(!!snow && new Date().getMonth() === 11);
+        if (!snow) {
+          snow = flurry;
+          fitSnow();
+          setHat(new Date().getMonth() === 11);
+        }
+        flurry.turn();
         kick();
       },
     });
@@ -779,7 +797,7 @@ export function RidgeHome({ data }: { data: GithubData }) {
 
       <main>
         <section id={STOPS[0].id} ref={stopRef(0)} className={`${styles.stop} ${styles.gut}`} data-stop="0" aria-label={STOPS[0].title}>
-          <h1 ref={headingRef(0)} className={`${styles.big} ${styles.hero}`} tabIndex={-1}>{hat && <SantaHat className={styles.hat} />}Lu</h1>
+          <h1 ref={headingRef(0)} className={`${styles.big} ${styles.hero}`} tabIndex={-1}>{hat && <SantaHat ref={hatRef} className={styles.hat} />}Lu</h1>
           <p className={styles.intro}>Writing Linux, Android and Rust software on GitHub as {data.login} since {data.since}.</p>
           <button ref={barRef} type="button" className={`${styles.glass} ${styles.bar}`} aria-keyshortcuts={shortcut?.aria} data-needs-js="" onClick={() => setPaletteOpen(true)}>
             <span className={styles.query}>Search projects, sections and months…</span>
