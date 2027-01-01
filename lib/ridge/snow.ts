@@ -41,13 +41,26 @@ const MIN_LEDGE = 24;
 /** A pointer that stopped this long (seconds) before letting go drops the ball instead of flinging it. */
 const FLING_WINDOW = 0.08;
 
+/** Seconds for the fall to build from the first flake to its full strength, and to thin out again. */
+const FALL_IN = 6;
+const FALL_OUT = 3;
+/** Seconds for the settled snow to build up, and to melt. It starts once the fall passes TURN, either way. */
+const COVER_IN = 6;
+const COVER_OUT = 5;
+const TURN = 0.35;
+/** Flakes come down this many times faster in a light fall, so the first ones arrive, and the last ones leave, without a long wait. */
+const GUST = 4;
+/** A melting ball smaller than this is gone. */
+const DROP_R = 0.8;
+
 const COAL = hexToRgb("#1d1330");
 const CARROT = hexToRgb("#f0703c");
 const SCARF = hexToRgb("#d8434e");
 const SCARF_SHADE = hexToRgb("#a32c40");
 const TWIG = hexToRgb("#6b4636");
 
-interface Flake { x: number; y: number; speed: number; phase: number; near: boolean }
+/** A flake is `up` while it is falling; the others wait for the fall to build. */
+interface Flake { x: number; y: number; speed: number; phase: number; near: boolean; up: boolean }
 interface Puff { x: number; y: number; vx: number; vy: number; life: number }
 /** A ball in the air. One knocked off a snowman is `tumbling`: it lands beside the others, not back on top. */
 interface Loose { x: number; y: number; vx: number; vy: number; r: number; spin: number; tumbling?: boolean }
@@ -55,7 +68,8 @@ interface Loose { x: number; y: number; vx: number; vy: number; r: number; spin:
 export interface Stack { x: number; v: number; spin: number; rest: number; r: number[] }
 /** A surface snow settles on, in viewport fractions. It rides the copy of section `stop`, or stays put on every section when that is null. */
 export interface LedgeBox { key: string; stop: number | null; x: number; y: number; w: number }
-interface Ledge { key: string; stop: number | null; x: number; w: number; base: number; depth: Float64Array; stacks: Stack[] }
+/** `fresh` is the snow that settles on the ledge, per column, by the time the scene is fully covered. */
+interface Ledge { key: string; stop: number | null; x: number; w: number; base: number; depth: Float64Array; fresh: Float64Array; stacks: Stack[] }
 
 type Dot = (x: number, y: number, c: Rgb) => void;
 
@@ -79,6 +93,9 @@ export function createSnow(random: () => number = Math.random) {
   let loose: Loose[] = [];
   let held: Loose | null = null;
   let pointer: { x: number; y: number; at: number; vx: number; vy: number } | null = null;
+  let on = false;
+  let fall = 0; // how hard it snows: the share of the flakes that are falling
+  let cover = 0; // how much of the scene's snow has settled
   let touched = false; // the pointer changed something since the last step
 
   function resize(cssWidth: number, cssHeight: number) {
@@ -88,9 +105,9 @@ export function createSnow(random: () => number = Math.random) {
     W = w;
     H = h;
     const count = Math.round(Math.max(36, Math.min(220, (W * H) / 800)));
-    flakes = Array.from({ length: count }, () => {
+    flakes = Array.from({ length: count }, (_, i) => {
       const near = random() < 0.4;
-      return { x: random() * W, y: random() * H, speed: near ? 9 + random() * 5 : 5 + random() * 3, phase: random() * 7, near };
+      return { x: random() * W, y: random() * H, speed: near ? 9 + random() * 5 : 5 + random() * 3, phase: random() * 7, near, up: i < fall * count };
     });
   }
 
@@ -107,12 +124,58 @@ export function createSnow(random: () => number = Math.random) {
         return [{ ...old, stop, x, base }];
       }
       const wave = random() * 7;
-      const depth = Float64Array.from({ length: w }, (_, i) =>
+      const fresh = Float64Array.from({ length: w }, (_, i) =>
         Math.min(depthCap(i, w), START_DEPTH + 0.7 * Math.sin(i * 0.11 + wave) + 0.4 * Math.sin(i * 0.31 + wave * 2)));
       const stacks = old?.stacks ?? [];
       for (const s of stacks) s.x = x + ((s.x - old!.x) / old!.w) * w;
-      return [{ key, stop, x, w, base, depth, stacks }];
+      return [{ key, stop, x, w, base, depth: fresh.map((d) => d * cover), fresh, stacks }];
     });
+  }
+
+  const unsettled = () => fall !== +on || cover !== +on || (!on && flakes.some((f) => f.up));
+
+  /** Settles or melts the scene's snow to `next`, in step with the rest of it: what has built up since melts with it. */
+  function setCover(next: number) {
+    const gain = next - cover;
+    if (!gain) return;
+    const left = gain < 0 ? next / cover : 1;
+    cover = next;
+    for (const l of ledges) {
+      for (let i = 0; i < l.w; i++) {
+        l.depth[i] = gain > 0 ? Math.max(l.depth[i], Math.min(MAX_DEPTH, l.depth[i] + l.fresh[i] * gain)) : l.depth[i] * left;
+      }
+    }
+    if (left === 1) return;
+    // A ball loses its area, so it outlasts the thin snow around it.
+    const shrink = Math.sqrt(left);
+    const melt = (r: number) => r * shrink;
+    const lasts = (r: number) => r >= DROP_R;
+    for (const l of ledges) {
+      for (const s of l.stacks) s.r = s.r.map(melt).filter(lasts);
+      l.stacks = l.stacks.filter((s) => s.r.length);
+    }
+    for (const b of loose) b.r = melt(b.r);
+    loose = loose.filter((b) => lasts(b.r));
+    if (held) held.r = melt(held.r);
+    if (held && !lasts(held.r)) held = null;
+  }
+
+  /** Moves the weather on by `dt` seconds. The ground follows the fall: it whitens once the fall has picked up, and melts once it has thinned. */
+  function weather(dt: number) {
+    fall = clamp01(fall + (on ? dt / FALL_IN : -dt / FALL_OUT));
+    if (on && fall > TURN) setCover(clamp01(cover + dt / COVER_IN));
+    if (!on && fall < TURN) setCover(clamp01(cover - dt / COVER_OUT));
+  }
+
+  /** Ends a change of weather at once, for reduced motion. */
+  function finish() {
+    for (const f of flakes) {
+      if (on && !f.up) f.y = random() * H;
+      f.up = on;
+    }
+    fall = +on;
+    setCover(fall);
+    if (!on) puffs = [];
   }
 
   /** The ledges at rest on screen: snow lands on these and their balls move. */
@@ -288,20 +351,33 @@ export function createSnow(random: () => number = Math.random) {
   function step(dt: number, cam: number, still: boolean) {
     touched = false;
     camera = cam;
+    if (still && unsettled()) finish();
+    else if (!still) weather(dt);
     const targets = inPlay();
     if (!still) {
-      for (const f of flakes) {
+      const pace = GUST + (1 - GUST) * fall;
+      for (const [i, f] of flakes.entries()) {
+        const falls = on && i < fall * flakes.length;
+        if (!f.up) {
+          if (!falls) continue;
+          // From a little above the screen, so flakes let go together don't come down in a row.
+          f.up = true;
+          f.y = -1 - random() * 30;
+          f.x = random() * W;
+        }
         const before = f.y;
         f.phase += dt;
         f.x += Math.sin(f.phase * 1.3) * dt * 3;
-        f.y += f.speed * dt;
+        f.y += f.speed * pace * dt;
         const column = Math.floor(flakeX(f, cam));
-        const l = f.near && targets.find(({ x, w, base, depth }) => {
+        // The first flakes melt where they land.
+        const l = f.near && cover > 0 && targets.find(({ x, w, base, depth }) => {
           const top = base + 1 - depth[column - x];
           return column >= x && column < x + w && before <= top && f.y >= top;
         });
         if (l) for (let n = 0; n < FLAKE_FALLS; n++) land(l, column - l.x, FLAKE_DEPTH);
         if (l || f.y > H) {
+          f.up = falls;
           f.y = -1;
           f.x = random() * W;
         }
@@ -411,7 +487,7 @@ export function createSnow(random: () => number = Math.random) {
     const lit = mix(WHITE, palette.haze, 0.05);
     const far = mix(lit, palette.sky[1][1], 0.45);
     const shade = mix(WHITE, palette.layers[1], 0.45);
-    for (const f of flakes) put(Math.floor(flakeX(f, cam)), Math.floor(f.y), f.near ? lit : far);
+    for (const f of flakes) if (f.up) put(Math.floor(flakeX(f, cam)), Math.floor(f.y), f.near ? lit : far);
     // Against a daytime sky, white balls need a rim to stand out.
     const rim = Math.min(...palette.sky[2][1]) > 150;
     const ball = (dot: Dot, cx: number, cy: number, r: number, spin: number) => {
@@ -487,6 +563,12 @@ export function createSnow(random: () => number = Math.random) {
   }
 
   return {
+    /** Starts the snow, or stops it. Turned partway through a change, it carries on from there. */
+    turn: () => { on = !on; },
+    /** It has stopped and melted: nothing is left to draw. */
+    gone: () => !on && !unsettled() && !puffs.length,
+    /** How much of the scene's snow has settled, 0..1. */
+    cover: () => cover,
     resize,
     setLedges,
     step,
@@ -504,7 +586,7 @@ export function createSnow(random: () => number = Math.random) {
       return l ? (floor(l) - 1.5) / H : null;
     },
     /** Something is moving that needs every frame, not just the drift's. */
-    busy: () => touched || loose.length > 0 || puffs.length > 0 || inPlay().some((l) => l.stacks.some((s) => s.v !== 0)),
+    busy: () => touched || unsettled() || loose.length > 0 || puffs.length > 0 || inPlay().some((l) => l.stacks.some((s) => s.v !== 0)),
     /** Each ledge's settled depth per column, and its balls from left to right. */
     ledges: () => ledges.map(({ key, depth, stacks }) => ({
       key,

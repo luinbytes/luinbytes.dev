@@ -26,6 +26,18 @@ SNOW_ABOVE_BAR = """() => {
   return n;
 }"""
 
+# The share of the search bar's width with snow in the canvas row it stands on.
+LYING_ON_BAR = """() => {
+  const canvas = document.querySelector('canvas');
+  const bar = document.querySelector('[data-stop="0"] button').getBoundingClientRect();
+  const scale = canvas.width / innerWidth;
+  const left = Math.ceil(bar.left * scale) + 4, width = Math.floor(bar.width * scale) - 8;
+  const d = canvas.getContext('2d').getImageData(left, Math.floor(bar.top * canvas.height / innerHeight), width, 1).data;
+  let n = 0;
+  for (let i = 0; i < d.length; i += 4) if (Math.min(d[i], d[i + 1], d[i + 2]) > 130) n++;
+  return n / width;
+}"""
+
 # Under reduced motion only a moving ball redraws the canvas, so ten frames without a draw mean it has come to rest.
 AT_REST = """async () => {
   const context = CanvasRenderingContext2D.prototype, put = context.putImageData;
@@ -48,19 +60,20 @@ class SnowTests(unittest.TestCase):
     goto_home = browser_test.ProductionTests.goto_home
 
     def quiet(self, at=CHRISTMAS, **options):
-        """The home page with its snow still off."""
-        page = self.new_page(**{"viewport": {"width": 1440, "height": 900}, "color_scheme": "dark", **options})
+        """The home page with its snow still off. Under reduced motion, the default here, the snow comes and goes at once."""
+        options = {"viewport": {"width": 1440, "height": 900}, "color_scheme": "dark", "reduced_motion": "reduce", **options}
+        page = self.new_page(**options)
         page.clock.set_fixed_time(at)
         self.goto_home(page)
         page.evaluate("async () => { await document.fonts.ready; }")
-        if options.get("reduced_motion") == "reduce":
+        if options["reduced_motion"] == "reduce":
             page.evaluate(AT_REST)  # The idle drift never rests.
         return page
 
     def december(self, **options):
         page = self.quiet(**options)
         self.press_moon(page)
-        expect(page.locator("[data-hat]")).to_have_count(1)
+        expect(page.locator("[data-hat]")).to_have_css("opacity", "1")
         return page
 
     def press_moon(self, page, times=3) -> None:
@@ -89,6 +102,25 @@ class SnowTests(unittest.TestCase):
         expect(hat).to_have_count(0)
         page.evaluate(AT_REST)
         self.assertTrue(page.evaluate(CANVAS) == clear, "three more presses left snow behind")
+
+    def test_with_motion_the_snow_builds_up_turns_around_and_melts_away(self) -> None:
+        page = self.quiet(reduced_motion="no-preference")
+        hat = page.locator("[data-hat]")
+        # The moment the hat mounts the snow has only begun: none has settled on the bar, and the hat is still unseen.
+        self.press_moon(page)
+        expect(hat).to_have_count(1)
+        self.assertLess(page.evaluate(LYING_ON_BAR), 0.1)
+        expect(hat).to_have_css("opacity", "0")
+        expect(hat).to_have_css("opacity", "1", timeout=30_000)
+        self.assertGreater(page.evaluate(LYING_ON_BAR), 0.8)
+        self.press_moon(page)
+        expect(hat).to_have_css("opacity", "0", timeout=30_000)
+        # It is still melting: three more presses bring it back, hat and all, without starting over.
+        self.press_moon(page)
+        expect(hat).to_have_css("opacity", "1", timeout=30_000)
+        self.press_moon(page)
+        expect(hat).to_have_count(0, timeout=30_000)
+        self.assertLess(page.evaluate(LYING_ON_BAR), 0.1)
 
     def test_a_press_elsewhere_or_a_drag_starts_the_count_again(self) -> None:
         page = self.quiet(reduced_motion="reduce")
@@ -121,8 +153,10 @@ class SnowTests(unittest.TestCase):
         self.press_moon(page, 2)
         self.assertTrue(page.evaluate(CANVAS) == clear, "two presses changed the scene")
         self.press_moon(page, 1)
+        page.evaluate(AT_REST)
         self.assertTrue(page.evaluate(CANVAS) != clear, "three presses started no snow")
         self.press_moon(page)
+        page.evaluate(AT_REST)
         self.assertTrue(page.evaluate(CANVAS) == clear, "three more presses left snow behind")
 
     def test_the_mouse_rolls_a_snowball_that_can_be_picked_up(self) -> None:
@@ -202,7 +236,7 @@ class SnowTests(unittest.TestCase):
         expect(current).to_have_text("Activity")
 
     def test_the_hat_keeps_its_size_without_css_round(self) -> None:
-        page = self.new_page(viewport={"width": 1440, "height": 900}, color_scheme="dark")
+        page = self.new_page(viewport={"width": 1440, "height": 900}, color_scheme="dark", reduced_motion="reduce")
         page.clock.set_fixed_time(CHRISTMAS)
 
         def without_round(route) -> None:
