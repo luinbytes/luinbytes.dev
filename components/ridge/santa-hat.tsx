@@ -13,7 +13,7 @@ const HAT = [
 ];
 const TONES: Record<string, string> = { r: "#d8434e", d: "#a32c40", w: "#ffffff", s: "#c9bfe0" };
 
-/** The Christmas hat on the home heading. */
+/** The hat on the home heading while it snows in December. */
 export function SantaHat({ className }: { className: string }) {
   return (
     <svg className={className} viewBox={`0 0 ${HAT[0].length} ${HAT.length}`} shapeRendering="crispEdges" aria-hidden="true" data-hat="">

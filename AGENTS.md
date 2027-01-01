@@ -54,7 +54,7 @@ The default branch is `master`. Pushes to `master` run checks, then build and de
 - The Projects list and the palette's repo results refresh live on each visit from GitHub's public REST API (`GET https://api.github.com/users/luinbytes/repos?type=owner&sort=pushed&direction=desc&per_page=100`, no token), selected by `lib/github-repos.ts`, the same code the snapshot script uses. The result is cached in `sessionStorage` for 10 minutes and revalidated with its ETag. Any timeout (5 s), rate limit, error or malformed answer keeps the committed snapshot silently. Browser tests stub `https://api.github.com/**` and never reach the real API.
 
 - The sky follows the visitor's local clock (`lib/ridge/sky.ts`). Browser tests pin the clock with `pin_sky` so the canvas is exactly Dusk or Dawn; a test that reads canvas colours needs it.
-- The Christmas theme (`lib/ridge/snow.ts`) runs from 1 December to 6 January on the visitor's clock. `pin_sky` also keeps the date outside it; a test of the theme sets its own December clock.
+- The snow (`lib/ridge/snow.ts`) is off until a visitor finds it, and lasts until they turn it off or reload. Nothing a visitor can see may hint at it: no cursor, label, copy or console message. `tests/browser/snow_test.py` covers it.
 
 <!-- workflow:begin (written by luinbytes/workflow sync.py) -->
 ## Workflow

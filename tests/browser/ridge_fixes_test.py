@@ -1377,7 +1377,7 @@ class RidgeFixesTests(unittest.TestCase):
         self.assertNotEqual(page.evaluate(READ_CANVAS), projects)
 
     def test_the_sky_follows_the_clock_without_animation(self) -> None:
-        day = date(2027, 6, 15)  # Outside the Christmas theme, whose snow would move on the repaint by itself.
+        day = date(2027, 6, 15)
         page = self.new_page(viewport={"width": 1440, "height": 900}, color_scheme="dark", reduced_motion="reduce")
         page.clock.install(time=datetime.combine(day, time(12, 0)))
         self.goto_home(page)

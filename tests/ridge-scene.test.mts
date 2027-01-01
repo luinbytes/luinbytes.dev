@@ -44,6 +44,18 @@ test("the sun is highest around noon, the moon has the night, and each sets behi
   for (const [hour, minute] of [[5, 30], [19, 30]]) assert.ok(Math.abs(skyAtTime(at(hour, minute), "dark").disc.climb + 1) < 1e-9);
 });
 
+test("the moon is found where it shows, and not once it is behind the ranges", () => {
+  const { r, draw } = scene(1440, 900);
+  const night = skyAtTime(at(0, 30), "dark");
+  draw({ cam: 0, t: 0, scheme: "dark", sky: night });
+  const y = discHeight(1.6, night.disc.climb, 0);
+  assert.ok(r.onDisc(night.disc.x, y, 0));
+  assert.ok(!r.onDisc(night.disc.x + 0.08, y, 0));
+  const dawn = skyAtTime(at(5, 29), "dark");
+  draw({ cam: 0, t: 0, scheme: "dark", sky: dawn });
+  assert.ok(!r.onDisc(dawn.disc.x, discHeight(1.6, dawn.disc.climb, 0), 0));
+});
+
 test("copy keeps its contrast against the sky at every hour", () => {
   const luminance = (c: Rgb) => c.reduce((sum, v, i) => {
     const s = v / 255;

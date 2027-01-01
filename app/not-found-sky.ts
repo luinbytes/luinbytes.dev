@@ -2,7 +2,7 @@
 // Without a 2D canvas or this script, the CSS backdrop in app/globals.css shows instead.
 import { githubData, weeklyTotals } from "@/lib/github-data";
 import { createSnowPlay } from "@/components/ridge/snow-play";
-import { createRidgeRenderer, createSkyClock, createSnow, isChristmas, type RidgeRenderer } from "@/lib/ridge";
+import { createRidgeRenderer, createSkyClock, createSnow, type RidgeRenderer, type Snow } from "@/lib/ridge";
 
 const canvas = document.querySelector<HTMLCanvasElement>("canvas[data-sky]");
 let renderer: RidgeRenderer | null = null;
@@ -15,7 +15,8 @@ try {
 if (canvas && renderer) {
   const sky = renderer;
   const skyNow = createSkyClock();
-  const snow = isChristmas(new Date()) ? createSnow() : null;
+  const flurry = createSnow();
+  let snow: Snow | null = null; // the flurry, while it is on
   const reduce = window.matchMedia("(prefers-reduced-motion: reduce)");
   const light = window.matchMedia("(prefers-color-scheme: light)");
   let t = 0;
@@ -60,14 +61,26 @@ if (canvas && renderer) {
       return { key: String(i), stop: null, x: left / vw, y: top / vh, w: width / vw };
     }));
   };
-  if (snow) {
-    createSnowPlay({ snow, host: document.body, size: () => ({ w: vw, h: vh }), ready: () => sized, kick });
-    window.addEventListener("scroll", () => {
+  createSnowPlay({
+    snow: flurry,
+    host: document.body,
+    size: () => ({ w: vw, h: vh }),
+    ready: () => !!snow,
+    kick,
+    onDisc: (x, y) => sized && sky.onDisc(x / vw, y / vh, 0),
+    toggle: () => {
+      snow = snow ? null : flurry;
       fitSnow();
       paint();
-    }, { passive: true });
-    document.fonts?.ready.then(fitSnow);
-  }
+      kick();
+    },
+  });
+  window.addEventListener("scroll", () => {
+    if (!snow) return;
+    fitSnow();
+    paint();
+  }, { passive: true });
+  document.fonts?.ready.then(fitSnow);
 
   new ResizeObserver(([entry]) => {
     const { width, height } = entry.contentRect;
