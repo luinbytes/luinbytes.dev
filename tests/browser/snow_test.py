@@ -1,4 +1,4 @@
-"""The Christmas theme (lib/ridge/snow.ts) on the production export, under a December clock."""
+"""The hidden snow (lib/ridge/snow.ts) on the production export, mostly under a December clock."""
 
 import datetime
 import unittest
@@ -6,9 +6,12 @@ import unittest
 from playwright.sync_api import expect
 
 import browser_test
-from browser_test import pin_sky
 
-CHRISTMAS = datetime.datetime(2026, 12, 24, 21, 0)
+# The moon (or sun) stands at its highest half an hour past midnight and noon, clear of the ranges on phones too.
+CHRISTMAS = datetime.datetime(2026, 12, 25, 0, 30)
+JUNE = datetime.datetime(2027, 6, 15, 12, 30)
+
+CANVAS = "document.querySelector('canvas').toDataURL()"
 
 # The canvas pixels above the search bar that are snow (near white, brighter than any sky, moon or range there).
 SNOW_ABOVE_BAR = """() => {
@@ -37,27 +40,90 @@ AT_REST = """async () => {
 }"""
 
 
-class ChristmasTests(unittest.TestCase):
+class SnowTests(unittest.TestCase):
     # Borrowed through the module, so unittest does not collect that suite again from here.
     setUpClass = browser_test.ProductionTests.__dict__["setUpClass"]
     stop_preview = browser_test.ProductionTests.__dict__["stop_preview"]
     new_page = browser_test.ProductionTests.new_page
     goto_home = browser_test.ProductionTests.goto_home
 
-    def december(self, **options):
+    def quiet(self, at=CHRISTMAS, **options):
+        """The home page with its snow still off."""
         page = self.new_page(**{"viewport": {"width": 1440, "height": 900}, "color_scheme": "dark", **options})
-        page.clock.set_fixed_time(CHRISTMAS)
+        page.clock.set_fixed_time(at)
         self.goto_home(page)
+        page.evaluate("async () => { await document.fonts.ready; }")
+        if options.get("reduced_motion") == "reduce":
+            page.evaluate(AT_REST)  # The idle drift never rests.
         return page
 
-    def test_the_hat_is_seasonal_and_leaves_the_heading_alone(self) -> None:
-        page = self.december()
+    def december(self, **options):
+        page = self.quiet(**options)
+        self.press_moon(page)
         expect(page.locator("[data-hat]")).to_have_count(1)
+        return page
+
+    def press_moon(self, page, times=3) -> None:
+        width, height = page.evaluate("[innerWidth, innerHeight]")
+        x, y = width * 0.74, height * (0.15 + 0.4 * max(0, 1 - width / height))
+        touch = page.evaluate("navigator.maxTouchPoints > 0")
+        for _ in range(times):
+            (page.touchscreen.tap if touch else page.mouse.click)(x, y)
+
+    def test_three_presses_on_the_moon_turn_the_snow_on_and_off(self) -> None:
+        page = self.quiet(reduced_motion="reduce")
+        hat, home = page.locator("[data-hat]"), page.locator("[data-home]")
+        clear = page.evaluate(CANVAS)
+        self.press_moon(page, 2)
+        page.evaluate(AT_REST)
+        self.assertTrue(page.evaluate(CANVAS) == clear, "two presses changed the scene")
+        expect(hat).to_have_count(0)
+        self.assertEqual(home.evaluate("el => getComputedStyle(el).cursor"), "auto")
+        self.press_moon(page, 1)
+        expect(hat).to_have_count(1)
         expect(page.get_by_role("heading", name="Lu", exact=True)).to_be_visible()
-        pin_sky(page, "dark")
-        page.reload()
-        expect(page.locator("main section[inert]")).to_have_count(3)
+        page.evaluate(AT_REST)
+        self.assertTrue(page.evaluate(CANVAS) != clear, "three presses started no snow")
+        self.assertEqual(page.evaluate("getSelection().toString()"), "")
+        self.press_moon(page)
+        expect(hat).to_have_count(0)
+        page.evaluate(AT_REST)
+        self.assertTrue(page.evaluate(CANVAS) == clear, "three more presses left snow behind")
+
+    def test_a_press_elsewhere_or_a_drag_starts_the_count_again(self) -> None:
+        page = self.quiet(reduced_motion="reduce")
+        clear = page.evaluate(CANVAS)
+        self.press_moon(page, 2)
+        page.mouse.click(700, 120)
+        self.press_moon(page, 2)
+        page.mouse.down()
+        page.mouse.move(1000, 300)
+        page.mouse.up()
+        self.press_moon(page, 2)
+        page.evaluate(AT_REST)
+        self.assertTrue(page.evaluate(CANVAS) == clear, "the snow started early")
+
+    def test_the_sun_starts_it_too_without_the_hat_outside_december(self) -> None:
+        page = self.quiet(JUNE, reduced_motion="reduce")
+        clear = page.evaluate(CANVAS)
+        self.press_moon(page)
+        page.evaluate(AT_REST)
+        self.assertTrue(page.evaluate(CANVAS) != clear, "the sun started no snow")
         expect(page.locator("[data-hat]")).to_have_count(0)
+
+    def test_the_404_page_has_it_too(self) -> None:
+        page = self.new_page(viewport={"width": 390, "height": 844}, has_touch=True, is_mobile=True, reduced_motion="reduce")
+        page.clock.set_fixed_time(CHRISTMAS)
+        page.goto(f"{self.base_url}/nowhere")
+        page.evaluate("async () => { await document.fonts.ready; }")
+        page.wait_for_function("() => document.querySelector('canvas').width !== 300")
+        clear = page.evaluate(CANVAS)
+        self.press_moon(page, 2)
+        self.assertTrue(page.evaluate(CANVAS) == clear, "two presses changed the scene")
+        self.press_moon(page, 1)
+        self.assertTrue(page.evaluate(CANVAS) != clear, "three presses started no snow")
+        self.press_moon(page)
+        self.assertTrue(page.evaluate(CANVAS) == clear, "three more presses left snow behind")
 
     def test_the_mouse_rolls_a_snowball_that_can_be_picked_up(self) -> None:
         page = self.december(reduced_motion="reduce")
@@ -126,14 +192,12 @@ class ChristmasTests(unittest.TestCase):
 
         current = page.locator("nav a[aria-current]")
         # Under reduced motion nothing but a rolled ball redraws the canvas.
-        canvas = "document.querySelector('canvas').toDataURL()"
-        page.evaluate("document.fonts.ready")
         page.evaluate(AT_REST)
-        untouched = page.evaluate(canvas)
+        untouched = page.evaluate(CANVAS)
         swipe(bar["y"] - 12)
         expect(current).to_have_text("Home")
         page.evaluate(AT_REST)
-        self.assertTrue(page.evaluate(canvas) != untouched, "the finger rolled no snow")
+        self.assertTrue(page.evaluate(CANVAS) != untouched, "the finger rolled no snow")
         swipe(bar["y"] - 120)
         expect(current).to_have_text("Activity")
 
@@ -147,6 +211,7 @@ class ChristmasTests(unittest.TestCase):
 
         page.route("**/*.css", without_round)
         self.goto_home(page)
+        self.press_moon(page)
         em = page.get_by_role("heading", name="Lu", exact=True).evaluate("el => parseFloat(getComputedStyle(el).fontSize)")
         self.assertAlmostEqual(page.locator("[data-hat]").bounding_box()["width"], em * 0.277, delta=0.5)
 

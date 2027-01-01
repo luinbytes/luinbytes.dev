@@ -4,7 +4,7 @@ import { CommandPalette } from "@/components/command-palette";
 import { useKeyboardHints } from "@/components/use-keyboard-hints";
 import { busiestDay, longestStreak, monthDays, monthTotals, relativeDay, weeklyTotals, type GithubData } from "@/lib/github-data";
 import { languageColors } from "@/lib/language-colors";
-import { PIXEL, TENT_H, createRidgeRenderer, createSkyClock, createSnow, hexToRgb, isChristmas, type RidgeRenderer } from "@/lib/ridge";
+import { PIXEL, TENT_H, createRidgeRenderer, createSkyClock, createSnow, hexToRgb, type RidgeRenderer, type Snow } from "@/lib/ridge";
 import { clamp01, easeTowards, ridgeU, smoothDamp } from "@/lib/ridge/math";
 import { startLiveRepos } from "./live-repos";
 import { SantaHat } from "./santa-hat";
@@ -84,6 +84,7 @@ export function RidgeHome({ data }: { data: GithubData }) {
   const setPaletteOpen = useCallback((open: boolean) => {
     setPaletteQuery((query) => open ? (query ?? "") : null);
   }, []);
+  const [hat, setHat] = useState(false);
   const [openRepo, setOpenRepo] = useState<string | null>(null);
   // The prerender and first render use the snapshot; GitHub's live list replaces it after mount.
   const [repos, setRepos] = useState(data.repos);
@@ -202,7 +203,8 @@ export function RidgeHome({ data }: { data: GithubData }) {
       renderer = null; // No 2D canvas: the page still works over the plain background.
     }
     const skyNow = createSkyClock();
-    const snow = renderer && isChristmas(new Date()) ? createSnow() : null;
+    const flurry = createSnow();
+    let snow: Snow | null = null; // the flurry, while it is on
     const stops = stopRefs.current;
     // Summit label size and leader length, measured on resize so place() never forces layout.
     let label = { w: 0, h: 0, leader: 0, flip: false };
@@ -465,13 +467,20 @@ export function RidgeHome({ data }: { data: GithubData }) {
     };
     kickRef.current = kick;
 
-    const play = snow && createSnowPlay({
-      snow,
+    const play = renderer && createSnowPlay({
+      snow: flurry,
       host: home,
       size: () => ({ w: vw, h: vh }),
-      ready: () => Math.abs(a.target - a.cam) < 0.01 && !paletteOpenRef.current,
+      ready: () => !!snow && Math.abs(a.target - a.cam) < 0.01 && !paletteOpenRef.current,
       cursor: () => (tent < 0 ? "" : "pointer"),
       kick,
+      onDisc: (x, y) => !!renderer?.onDisc(x / vw, y / vh, a.cam),
+      toggle: () => {
+        snow = snow ? null : flurry;
+        fitSnow();
+        setHat(!!snow && new Date().getMonth() === 11);
+        kick();
+      },
     });
 
     let live = true;
@@ -770,7 +779,7 @@ export function RidgeHome({ data }: { data: GithubData }) {
 
       <main>
         <section id={STOPS[0].id} ref={stopRef(0)} className={`${styles.stop} ${styles.gut}`} data-stop="0" aria-label={STOPS[0].title}>
-          <h1 ref={headingRef(0)} className={`${styles.big} ${styles.hero}`} tabIndex={-1}>{now && isChristmas(now) && <SantaHat className={styles.hat} />}Lu</h1>
+          <h1 ref={headingRef(0)} className={`${styles.big} ${styles.hero}`} tabIndex={-1}>{hat && <SantaHat className={styles.hat} />}Lu</h1>
           <p className={styles.intro}>Writing Linux, Android and Rust software on GitHub as {data.login} since {data.since}.</p>
           <button ref={barRef} type="button" className={`${styles.glass} ${styles.bar}`} aria-keyshortcuts={shortcut?.aria} data-needs-js="" onClick={() => setPaletteOpen(true)}>
             <span className={styles.query}>Search projects, sections and months…</span>

@@ -2,6 +2,10 @@ import type { Snow } from "@/lib/ridge";
 
 /** What a press can already mean something on: the snow leaves those alone. */
 const CONTROLS = "a, button, ul, dialog";
+/** Presses on the sun or moon in a row that turn the snow on, or off again. */
+const PRESSES = 3;
+/** CSS pixels a pointer may wander during one; further is a swipe or a drag. */
+const PRESS_SLOP = 10;
 const POINTER_EVENTS = ["pointermove", "pointerdown", "pointerup", "pointercancel"] as const;
 
 interface SnowPlayOptions {
@@ -10,20 +14,26 @@ interface SnowPlayOptions {
   host: HTMLElement;
   /** The viewport in CSS pixels. */
   size: () => { w: number; h: number };
-  /** Whether the snow can be played with now. */
+  /** Whether the snow is on and can be played with now. */
   ready: () => boolean;
   /** The host's cursor when no ball is under the pointer. */
   cursor?: () => string;
   /** Asks for a frame. */
   kick: () => void;
+  /** Whether the sun or moon shows at a point in CSS pixels. */
+  onDisc: (x: number, y: number) => boolean;
+  /** Turns the snow on or off. */
+  toggle: () => void;
 }
 
-/** Wires the pointer to the snow: passing through rolls it into balls, a press picks a ball up and letting go drops or flings it. */
-export function createSnowPlay({ snow, host, size, ready, cursor = () => "", kick }: SnowPlayOptions) {
+/** Wires the pointer to the snow. Three presses on the sun or moon turn it on and off. While it is on, passing through rolls it into balls, a press picks a ball up and letting go drops or flings it. */
+export function createSnowPlay({ snow, host, size, ready, cursor = () => "", kick, onDisc, toggle }: SnowPlayOptions) {
   let shown = ""; // the cursor the snow put up, if any
   let dropped = false; // the last press ended with a ball let go
   let touching = false;
   let rolling: number | null = null; // the height a finger is rolling snow at
+  let presses = 0;
+  let pressed: { x: number; y: number } | null = null; // where the press on the sun or moon began
 
   const point = (next: string) => {
     if (next === shown) return;
@@ -51,7 +61,23 @@ export function createSnowPlay({ snow, host, size, ready, cursor = () => "", kic
     kick();
   };
 
+  /** Counts presses on the sun or moon. Anything else pressed in between starts the count again. */
+  const countPress = (e: PointerEvent) => {
+    if (e.type === "pointerdown") {
+      pressed = e.isPrimary && e.button === 0 && !onControl(e.target) && onDisc(e.clientX, e.clientY) ? { x: e.clientX, y: e.clientY } : null;
+      if (!pressed) presses = 0;
+    } else if (e.type !== "pointermove" && pressed) {
+      const held = e.type === "pointerup" && !snow.holding() && Math.hypot(e.clientX - pressed.x, e.clientY - pressed.y) <= PRESS_SLOP;
+      pressed = null;
+      presses = held ? presses + 1 : 0;
+      if (presses < PRESSES) return;
+      presses = 0;
+      toggle();
+    }
+  };
+
   const onPointer = (e: PointerEvent) => {
+    countPress(e);
     if (e.type === "pointerdown") dropped = false;
     if (e.pointerType === "touch") return; // Touches come through the touch events, which a pan never cancels.
     if (e.type === "pointermove") {
@@ -65,9 +91,9 @@ export function createSnowPlay({ snow, host, size, ready, cursor = () => "", kic
       if (e.button === 0 && !onControl(e.target) && press(e.clientX, e.clientY, e.timeStamp)) point("grabbing");
     } else drop(e.timeStamp);
   };
-  // Dragging a ball must not select the copy it passes.
+  // Dragging a ball must not select the copy it passes, nor must repeated presses on the sun or moon.
   const onMouseDown = (e: MouseEvent) => {
-    if (snow.holding()) e.preventDefault();
+    if (snow.holding() || pressed) e.preventDefault();
   };
   const onTouchStart = (e: TouchEvent) => {
     const { clientX, clientY } = e.touches[0];

@@ -39,7 +39,7 @@ export interface RidgeFrame {
   tent?: number;
   /** The hover marker: year position `u` (fractional between weeks) and how much of it shows, 0..1 (a dithered dissolve). */
   marker?: { u: number; alpha: number } | null;
-  /** The Christmas scene: this snow falls in front, the ranges and tents wear it, and the camp has its lights up. */
+  /** The snowy scene: this snow falls in front, the ranges and tents wear it, and the camp has its lights up. */
   snow?: Snow | null;
 }
 
@@ -56,6 +56,8 @@ export interface RidgeRenderer {
   frontRow(fx: number): number | null;
   /** Pitches the camp on Projects with its ground no higher than viewport fraction `top`; null strikes it. */
   setCamp(tents: readonly CampTent[], top: number | null): void;
+  /** Whether the sun or moon shows at the point (viewport fractions), as last drawn: on its face and not behind a range. */
+  onDisc(fx: number, fy: number, cam: number): boolean;
   /** Each pitched tent and its fire as a viewport-fraction box, in the order given to `setCamp`. Narrow screens pitch fewer. */
   tents(cam: number): { x: number; y: number; w: number; h: number }[];
 }
@@ -471,6 +473,12 @@ export function createRidgeRenderer(canvas: HTMLCanvasElement, { weeks }: { week
       campTop = top;
       pitches = pitchCamp(camp.length, W);
       curveCam = NaN;
+    },
+    onDisc: (fx, fy, cam) => {
+      const { disc } = sky;
+      const x = Math.floor(fx * W);
+      if (x < 0 || x >= W || [0, 1, 2].some((j) => fy > tops[j * W + x])) return false;
+      return Math.hypot((fx - discX(aspect, disc.x, cam)) * aspect, fy - discHeight(aspect, disc.climb, cam)) < discRadius();
     },
     tents: (cam: number) =>
       campTop === null ? [] : pitches.map((_, i) => {
