@@ -16,7 +16,7 @@ if (canvas && renderer) {
   const sky = renderer;
   const skyNow = createSkyClock();
   const flurry = createSnow();
-  let snow: Snow | null = null; // the flurry, while it is on
+  let snow: Snow | null = null; // the flurry, from its first flake until it has melted
   const reduce = window.matchMedia("(prefers-reduced-motion: reduce)");
   const light = window.matchMedia("(prefers-color-scheme: light)");
   let t = 0;
@@ -43,6 +43,7 @@ if (canvas && renderer) {
     }
     if (drift || snow?.busy()) {
       snow?.step(Math.min(100, now - last) / 1000, 0, reduce.matches);
+      if (snow?.gone()) snow = null;
       last = now;
       paint();
     }
@@ -69,9 +70,12 @@ if (canvas && renderer) {
     kick,
     onDisc: (x, y) => sized && sky.onDisc(x / vw, y / vh, 0),
     toggle: () => {
-      snow = snow ? null : flurry;
-      fitSnow();
-      paint();
+      if (!snow) {
+        snow = flurry;
+        fitSnow();
+      }
+      flurry.turn();
+      last = performance.now();
       kick();
     },
   });
