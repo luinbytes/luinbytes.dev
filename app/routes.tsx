@@ -2,6 +2,7 @@ import type { ComponentType } from "react";
 import siteConfig from "@/site.config.json";
 import Home from "./page";
 import PrivacyPage from "./privacy/page";
+import MoonjumpPage from "./moonjump/page";
 import NotFound from "./not-found";
 
 type RouteMetadata = {
@@ -10,11 +11,12 @@ type RouteMetadata = {
   description: string;
   canonical: string;
   noindex?: boolean;
+  card?: { image: string; imageAlt: string };
 };
 
 export type SiteRoute = {
-  path: "/" | "/privacy" | "/404";
-  output: "index.html" | "privacy.html" | "404.html";
+  path: "/" | "/privacy" | "/moonjump" | "/404";
+  output: "index.html" | "privacy.html" | "moonjump.html" | "404.html";
   Component: ComponentType;
   metadata: RouteMetadata;
 };
@@ -56,6 +58,21 @@ export const siteRoutes: readonly SiteRoute[] = [
       noindex: true,
     },
   },
+  {
+    path: "/moonjump",
+    output: "moonjump.html",
+    Component: MoonjumpPage,
+    metadata: {
+      title: "Moonjump | Lu",
+      socialTitle: "Moonjump",
+      description: "A cheat menu that opens inside your 3DS game. Free, open source, and made for Luma3DS.",
+      canonical: `${siteConfig.siteUrl}/moonjump`,
+      card: {
+        image: `${siteConfig.siteUrl}/share-cards/moonjump.png`,
+        imageAlt: "Moonjump's menu on both 3DS screens, with two Mario Kart 7 cheats switched on.",
+      },
+    },
+  },
   notFoundRoute,
 ];
 
@@ -66,6 +83,7 @@ export function routeForPath(pathname: string): SiteRoute {
 
 export function RouteHead({ route }: { route: SiteRoute }) {
   const metadata = route.metadata;
+  const card = metadata.card ?? shareCard;
 
   return (
     <>
@@ -82,17 +100,17 @@ export function RouteHead({ route }: { route: SiteRoute }) {
       <meta property="og:title" content={metadata.socialTitle} />
       <meta property="og:description" content={metadata.description} />
       <meta property="og:site_name" content="Luinbytes" />
-      <meta property="og:image" content={shareCard.image} />
+      <meta property="og:image" content={card.image} />
       <meta property="og:image:width" content="1200" />
       <meta property="og:image:height" content="630" />
       <meta property="og:image:type" content="image/png" />
-      <meta property="og:image:alt" content={shareCard.imageAlt} />
+      <meta property="og:image:alt" content={card.imageAlt} />
       <meta name="twitter:card" content="summary_large_image" />
       <meta name="twitter:title" content={metadata.socialTitle} />
       <meta name="twitter:description" content={metadata.description} />
       <meta name="twitter:creator" content="@x6c75" />
-      <meta name="twitter:image" content={shareCard.image} />
-      <meta name="twitter:image:alt" content={shareCard.imageAlt} />
+      <meta name="twitter:image" content={card.image} />
+      <meta name="twitter:image:alt" content={card.imageAlt} />
     </>
   );
 }

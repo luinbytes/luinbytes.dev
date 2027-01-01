@@ -983,6 +983,19 @@ class RidgeFixesTests(unittest.TestCase):
         self.assertEqual(len(pending), 1)
         return pending
 
+    def test_moonjump_row_links_to_its_page(self) -> None:
+        page = self.new_page(reduced_motion="reduce")
+        moonjump = {**SNAPSHOT["repos"][0], "name": "moonjump", "url": "https://github.com/luinbytes/moonjump",
+                    "pushedAt": "2099-01-01T00:00:00Z"}
+        page.route(GITHUB_API, lambda route: fulfill_github(route, [moonjump, *SNAPSHOT["repos"]]))
+        self.goto_home(page, "#projects")
+        page.locator('[data-repo="moonjump"] button').click()
+        link = page.get_by_role("link", name="Screenshots and install")
+        expect(link).to_have_count(1)
+        link.click()
+        expect(page).to_have_url(re.compile("/moonjump$"))
+        expect(page.get_by_role("heading", level=1)).to_be_visible()
+
     def test_live_repos_keep_the_palette_selection_on_the_same_repo(self) -> None:
         page = self.new_page(reduced_motion="reduce")
         pending = self.hold_github(page, "")

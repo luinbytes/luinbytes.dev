@@ -89,7 +89,7 @@ def wait_for_preview(server: subprocess.Popen, base_url: str) -> None:
 
 class GeneratedArtifactTests(unittest.TestCase):
     def test_global_styles_load_first_without_luin_sans_preload(self) -> None:
-        for name in ("index", "privacy", "404"):
+        for name in ("index", "privacy", "moonjump", "404"):
             with self.subTest(page=name):
                 html = Path(f"out/{name}.html").read_text()
                 styles = re.findall(r'<link rel="stylesheet"[^>]+href="([^"]+)"', html)
@@ -143,7 +143,7 @@ class GeneratedArtifactTests(unittest.TestCase):
         namespace = {"s": "http://www.sitemaps.org/schemas/sitemap/0.9"}
         self.assertEqual(
             [location.text for location in root.findall("s:url/s:loc", namespace)],
-            ["https://luinbytes.dev"],
+            ["https://luinbytes.dev", "https://luinbytes.dev/moonjump"],
         )
         self.assertEqual(root.findall(".//s:lastmod", namespace), [])
 
@@ -509,6 +509,26 @@ class ProductionTests(unittest.TestCase):
                 expect(stop.get_by_role("heading")).to_be_visible()
                 expect(stop.get_by_text(copy, exact=False)).to_be_visible()
         expect(page.get_by_role("link", name="Book a call", exact=True)).to_have_attribute("href", "https://cal.com/luinbytes")
+
+    def test_moonjump_page_reads_and_installs_without_scripts(self) -> None:
+        for width in (320, 390, 1440):
+            with self.subTest(width=width):
+                page = self.new_page(viewport={"width": width, "height": 800}, java_script_enabled=False)
+                errors = []
+                page.on("console", lambda message: errors.append(message.text))
+                response = page.goto(f"{self.base_url}/moonjump")
+                self.assertEqual(response.status, 200)
+                expect(page.get_by_role("heading", name="Moonjump", level=1)).to_be_visible()
+                expect(page.get_by_text("/luma/plugins/default.3gx")).to_be_visible()
+                expect(page.locator("script")).to_have_count(0)
+                expect(page.locator('link[rel="canonical"]')).to_have_attribute("href", "https://luinbytes.dev/moonjump")
+                card = page.locator('meta[property="og:image"]').get_attribute("content")
+                self.assertTrue(Path("out" + urlparse(card).path).is_file())
+                for image in page.locator("main img").all():
+                    self.assertTrue(Path("out" + image.get_attribute("src")).is_file())
+                box = page.locator("main").bounding_box()
+                self.assertLessEqual(box["x"] + box["width"], width)
+                self.assertEqual(errors, [])
 
     def test_privacy_renders_its_policy(self) -> None:
         page = self.new_page()
