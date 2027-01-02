@@ -520,7 +520,6 @@ class ProductionTests(unittest.TestCase):
                 self.assertEqual(response.status, 200)
                 expect(page.get_by_role("heading", name="Moonjump", level=1)).to_be_visible()
                 expect(page.get_by_text("/luma/plugins/default.3gx")).to_be_visible()
-                expect(page.locator("script")).to_have_count(0)
                 expect(page.locator('link[rel="canonical"]')).to_have_attribute("href", "https://luinbytes.dev/moonjump")
                 card = page.locator('meta[property="og:image"]').get_attribute("content")
                 self.assertTrue(Path("out" + urlparse(card).path).is_file())
@@ -529,6 +528,26 @@ class ProductionTests(unittest.TestCase):
                 box = page.locator("main").bounding_box()
                 self.assertLessEqual(box["x"] + box["width"], width)
                 self.assertEqual(errors, [])
+
+    def test_moonjump_sky_drifts_only_while_the_hero_shows(self) -> None:
+        sky = "canvas[data-sky]"
+        frame = "c => c.toDataURL()"
+        for width in (390, 1440):
+            with self.subTest(width=width):
+                page = self.new_page(viewport={"width": width, "height": 800})
+                page.goto(f"{self.base_url}/moonjump")
+                page.wait_for_function("document.querySelector('canvas[data-sky]').width !== 300")
+                box = page.locator(sky).bounding_box()
+                self.assertEqual((box["x"], box["y"], box["width"]), (0, 0, width))
+                first = page.locator(sky).evaluate(frame)
+                page.wait_for_function("f => document.querySelector('canvas[data-sky]').toDataURL() !== f", arg=first)
+                page.evaluate("scrollTo(0, document.documentElement.scrollHeight)")
+                page.wait_for_timeout(300)
+                away = page.locator(sky).evaluate(frame)
+                page.wait_for_timeout(1000)
+                self.assertEqual(page.locator(sky).evaluate(frame), away)
+                page.evaluate("scrollTo(0, 0)")
+                page.wait_for_function("f => document.querySelector('canvas[data-sky]').toDataURL() !== f", arg=away)
 
     def test_privacy_renders_its_policy(self) -> None:
         page = self.new_page()
