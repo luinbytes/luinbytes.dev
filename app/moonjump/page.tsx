@@ -183,7 +183,7 @@ export default function MoonjumpPage() {
                   <li>Touch controls</li>
                   <li>Searching for numbers and changing them</li>
                   <li>Saved values</li>
-                  <li>The AI agent connection</li>
+                  <li>The AI agent connection, even when you switch games</li>
                 </ul>
                 <p>That's one original 3DS.</p>
               </div>
@@ -212,6 +212,14 @@ export default function MoonjumpPage() {
               <p>
                 <strong>Back up your saves.</strong> Changing the wrong number can crash a game, and a game can save
                 what you changed.
+              </p>
+              <p>
+                <strong>Used NTR's Remote Play?</strong> Turn the 3DS fully off before you open Moonjump or switch games.
+                Switching games after Remote Play crashed Lu's 3DS once, and we don't know the cause for sure.
+              </p>
+              <p>
+                <strong>Stuck on "Looking for Wi‑Fi"?</strong> The Connect tab can get stuck there after the Wi‑Fi drops.
+                Restarting the 3DS fixes it.
               </p>
               <p>
                 <strong>It's made with AI.</strong> AI agents take a build plan, spec it and build it, then Lu checks the code
