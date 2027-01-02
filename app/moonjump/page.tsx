@@ -9,6 +9,7 @@ const CHEATS = [
   ["Endless star", "Star power that never runs out."],
   ["Full coins", "Keeps your race coins at the maximum."],
   ["Instant turbos", "Any drift gives the best mini-turbo."],
+  ["Pick your item", "Choose what every item box gives you."],
 ] as const;
 
 const EXTRAS = [
@@ -39,6 +40,7 @@ export default function MoonjumpPage() {
 
       <main id="main" tabIndex={-1} className={styles.main}>
         <div className={styles.hero}>
+          <canvas className={styles.sky} aria-hidden="true" data-sky="" />
           <div>
             <h1 className={styles.title}>Moonjump</h1>
             <p className={styles.lede}>
@@ -61,7 +63,7 @@ export default function MoonjumpPage() {
         <div className={styles.ground}>
           <section className={styles.split} aria-labelledby="cheats">
             <div>
-              <h2 id="cheats">Five cheats for Mario Kart 7</h2>
+              <h2 id="cheats">Six cheats for Mario Kart 7</h2>
               <p>
                 They're built in and ready to switch on, for the European game on version 1.2. You can give each one
                 its own button, or two held together, so it only works while you hold them.
@@ -178,7 +180,7 @@ export default function MoonjumpPage() {
               <div>
                 <h3>Worked on Lu's 3DS</h3>
                 <ul>
-                  <li>The five Mario Kart 7 cheats, and Pick your item</li>
+                  <li>The six Mario Kart 7 cheats</li>
                   <li>Picking your own buttons</li>
                   <li>Touch controls</li>
                   <li>Searching for numbers and changing them</li>

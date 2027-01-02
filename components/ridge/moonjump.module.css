@@ -1,5 +1,6 @@
-/* The Moonjump page: the CSS backdrop from app/globals.css behind the hero, solid ground below. No canvas, no script. */
+/* The Moonjump page: the Ridge canvas (app/moonjump-sky.ts) behind the hero, over the CSS backdrop from app/globals.css. Solid ground below. */
 .page {
+  --head: calc(env(safe-area-inset-top, 0px) + 52px);
   composes: gut from "./chrome.module.css";
   /* Its own layer, so the ground covers the fixed backdrop. */
   position: relative;
@@ -7,7 +8,7 @@
   overflow-x: clip;
 }
 
-.header { max-width: 1120px; margin: 0 auto; padding-top: calc(env(safe-area-inset-top, 0px) + 22px); }
+.header { max-width: 1120px; height: var(--head); margin: 0 auto; padding-top: calc(env(safe-area-inset-top, 0px) + 22px); }
 .mark { composes: mark from "./chrome.module.css"; display: inline-block; }
 
 .main:focus { outline: none; }
@@ -16,6 +17,7 @@
 .main code { padding: 1px 6px; border-radius: 5px; background: var(--line); font-size: .9em; overflow-wrap: anywhere; }
 
 .hero {
+  position: relative;
   display: grid;
   grid-template-columns: minmax(0, 1fr) minmax(0, 400px);
   align-items: center;
@@ -26,13 +28,24 @@
   padding: 48px 0 104px;
 }
 
+/* From the top of the page to the hero's foot, so it scrolls away with the hero. */
+.sky {
+  position: absolute;
+  top: calc(-1 * var(--head));
+  left: calc(50% - 50vw);
+  z-index: -1;
+  width: 100vw;
+  height: calc(100% + var(--head));
+  image-rendering: pixelated;
+}
+
 /* The wordmark as the menu draws it: ink on top, moon pink below, split on the letters' own pixel row. */
 .title {
   margin: 0 0 0 -.06em;
   color: transparent;
   background: linear-gradient(var(--ink) 58%, var(--accent) 58%);
   background-clip: text;
-  font: 400 clamp(40px, 6.6vw, 80px)/1 var(--font-num);
+  font: 400 clamp(40px, 6vw, 80px)/1 var(--font-num);
   letter-spacing: -.02em;
 }
 .lede { max-width: 30ch; margin-top: 24px !important; font-size: clamp(18px, 1.7vw, 21px); }
@@ -58,7 +71,7 @@
 .screens img { display: block; width: 100%; height: auto; border-radius: 4px; outline: 1px solid var(--line); }
 .screens img + img { width: 80%; }
 
-/* Everything below the hero stands on solid ground, with a ridge for its top edge. */
+/* Everything below the hero stands on solid ground, which the front range fades into. */
 .ground {
   position: relative;
   display: grid;
@@ -69,10 +82,10 @@
 }
 .ground::before {
   position: absolute;
-  inset: -72px calc(50% - 50vw) 0;
-  z-index: -1;
-  background: var(--bg);
-  clip-path: polygon(0 40px, 8% 26px, 15% 34px, 24% 8px, 31% 24px, 40% 30px, 52% 18px, 60% 36px, 71% 44px, 80% 22px, 88% 30px, 94% 12px, 100% 20px, 100% 100%, 0 100%);
+  /* Under the canvas, which dissolves into the ground by itself. */
+  inset: -96px calc(50% - 50vw) 0;
+  z-index: -2;
+  background: linear-gradient(transparent, var(--bg) 96px);
   content: "";
 }
 .ground > * { min-width: 0; }
@@ -117,11 +130,23 @@
 
 .notes { display: grid; gap: 4px; }
 
-@media (max-width: 800px) {
+@media (max-width: 900px) {
   .hero, .split, .tested { grid-template-columns: minmax(0, 1fr); }
-  .hero { min-height: 0; padding-top: 40px; }
+  .hero { min-height: 0; padding-top: 76px; }
   .split > .screens { justify-self: start; }
   .steps { grid-template-columns: minmax(0, 1fr); gap: 48px; }
+}
+
+/* Dawn: the ranges are darker than the sky, so small text over them sits on light glass, as on the home. */
+@media (prefers-color-scheme: light) {
+  .small {
+    width: fit-content;
+    margin-left: -10px !important;
+    padding: 4px 10px;
+    border-radius: 8px;
+    background: var(--glass);
+    backdrop-filter: blur(12px);
+  }
 }
 
 @media (prefers-reduced-motion: reduce) {
