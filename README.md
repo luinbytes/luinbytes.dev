@@ -120,8 +120,8 @@ PNG into the static export.
 
 ## Security and page loading
 
-Home, Moonjump, privacy, and the 404 page have separate HTML entries. Home and
-the 404 page also have a client script; Moonjump and privacy have none. Vite generates their
+Home, Moonjump, privacy, and the 404 page have separate HTML entries. Home,
+Moonjump and the 404 page also have a client script; privacy has none. Vite generates their
 stylesheet and preload links. Run `node scripts/measure-page-assets.mjs` after a
 build to inspect each page's initial uncompressed JavaScript and CSS.
 
