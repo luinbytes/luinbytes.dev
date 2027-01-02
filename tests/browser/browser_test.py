@@ -535,6 +535,15 @@ class ProductionTests(unittest.TestCase):
         for width in (390, 1440):
             with self.subTest(width=width):
                 page = self.new_page(viewport={"width": width, "height": 800})
+                # A running loop always has its next frame queued, so none queued means it has stopped.
+                page.add_init_script("""
+                    window.queuedFrames = 0;
+                    const request = window.requestAnimationFrame.bind(window);
+                    window.requestAnimationFrame = (run) => {
+                        window.queuedFrames++;
+                        return request((now) => { window.queuedFrames--; run(now); });
+                    };
+                """)
                 page.goto(f"{self.base_url}/moonjump")
                 page.wait_for_function("document.querySelector('canvas[data-sky]').width !== 300")
                 box = page.locator(sky).bounding_box()
@@ -542,10 +551,8 @@ class ProductionTests(unittest.TestCase):
                 first = page.locator(sky).evaluate(frame)
                 page.wait_for_function("f => document.querySelector('canvas[data-sky]').toDataURL() !== f", arg=first)
                 page.evaluate("scrollTo(0, document.documentElement.scrollHeight)")
-                page.wait_for_timeout(300)
+                page.wait_for_function("() => window.queuedFrames === 0", polling=50)
                 away = page.locator(sky).evaluate(frame)
-                page.wait_for_timeout(1000)
-                self.assertEqual(page.locator(sky).evaluate(frame), away)
                 page.evaluate("scrollTo(0, 0)")
                 page.wait_for_function("f => document.querySelector('canvas[data-sky]').toDataURL() !== f", arg=away)
 
