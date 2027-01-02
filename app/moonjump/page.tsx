@@ -12,6 +12,7 @@ const CHEATS = [
 ] as const;
 
 const EXTRAS = [
+  ["Super Mario 3D Land", "European version", "Endless time, endless star, 99 lives. 11 cheats."],
   ["Pokémon X", "Update 1.5", "Full health, max money, instant text. 8 cheats."],
   ["Mario Kart 7", "European version, update 1.2", "No ink, lightning proof, quick recovery. 8 more cheats."],
 ] as const;
@@ -77,7 +78,7 @@ export default function MoonjumpPage() {
 
           <section className={styles.split} aria-labelledby="extras">
             <div>
-              <h2 id="extras">Extra cheats for two games</h2>
+              <h2 id="extras">Extra cheats for three games</h2>
               <p>
                 These are optional. <strong>None of them has been tried on a real 3DS yet</strong>, so back up your save
                 first. Some change your save, and the healing cheats in Pokémon X may heal the opponent too.
