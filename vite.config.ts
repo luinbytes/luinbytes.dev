@@ -36,7 +36,7 @@ function exportStaticPageStyles(): Plugin {
     apply: "build",
     enforce: "post",
     transform(_code, id) {
-      if (/\/(plain-page\.module\.css\?static=privacy|not-found\.module\.css\?static=404)$/.test(id)) {
+      if (/\/(plain-page\.module\.css\?static=privacy|moonjump\.module\.css\?static=moonjump|not-found\.module\.css\?static=404)$/.test(id)) {
         // Keep the scoped CSS. Route-specific IDs keep Vite from emitting a shared JS wrapper.
         return { code: "", moduleSideEffects: "no-treeshake" };
       }
@@ -54,7 +54,7 @@ export default defineConfig(({ isSsrBuild }) => ({
     rolldownOptions: isSsrBuild
       ? { output: { entryFileNames: "entry-server.js" } }
       : {
-        input: ["index.html", "privacy.html", "404.html"],
+        input: ["index.html", "privacy.html", "moonjump.html", "404.html"],
         output: {
           codeSplitting: {
             groups: [{ name: "react", test: /node_modules\/(react|react-dom|scheduler)\// }],

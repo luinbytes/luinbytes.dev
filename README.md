@@ -5,8 +5,8 @@ repositories and contact links.
 
 Use the waypoints, arrow keys, or command palette to move between stops.
 The homepage follows the system colour and reduced-motion preferences. All
-four stops are readable without JavaScript. The site also includes the privacy
-policy at `/privacy` and a custom 404 page.
+four stops are readable without JavaScript. The site also includes the Moonjump
+page at `/moonjump`, the privacy policy at `/privacy` and a custom 404 page.
 
 ## Stack
 
@@ -70,7 +70,8 @@ rebuild. The page calls GitHub's public REST API without a token
 (`GET https://api.github.com/users/luinbytes/repos?type=owner&sort=pushed&direction=desc&per_page=100`)
 and picks repos with the same code as the snapshot script (`lib/github-repos.ts`).
 It caches the result in `sessionStorage` for 10 minutes and revalidates with the
-stored ETag; without a token, 304 answers still count against the 60-requests-an-hour limit.
+stored ETag. Repos listed in `REPO_PAGES` there have a page on this site: their row
+links to it, and they stay in the list however old their last push is. Without a token, 304 answers still count against the 60-requests-an-hour limit.
 On a timeout (5 s), rate limit, error or malformed answer it keeps the committed
 snapshot silently.
 
@@ -119,8 +120,8 @@ PNG into the static export.
 
 ## Security and page loading
 
-Home, privacy, and the 404 page have separate HTML entries. Home and the 404
-page also have a client script; privacy has none. Vite generates their
+Home, Moonjump, privacy, and the 404 page have separate HTML entries. Home and
+the 404 page also have a client script; Moonjump and privacy have none. Vite generates their
 stylesheet and preload links. Run `node scripts/measure-page-assets.mjs` after a
 build to inspect each page's initial uncompressed JavaScript and CSS.
 
