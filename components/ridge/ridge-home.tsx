@@ -3,6 +3,7 @@ import { Fragment, useCallback, useEffect, useLayoutEffect, useMemo, useRef, use
 import { CommandPalette } from "@/components/command-palette";
 import { useKeyboardHints } from "@/components/use-keyboard-hints";
 import { busiestDay, longestStreak, monthDays, monthTotals, relativeDay, weeklyTotals, type GithubData } from "@/lib/github-data";
+import { REPO_PAGES } from "@/lib/github-repos";
 import { languageColors } from "@/lib/language-colors";
 import { PIXEL, TENT_H, createRidgeRenderer, createSkyClock, createSnow, hexToRgb, type RidgeRenderer, type Snow } from "@/lib/ridge";
 import { clamp01, easeTowards, ridgeU, smoothDamp } from "@/lib/ridge/math";
@@ -850,6 +851,7 @@ export function RidgeHome({ data }: { data: GithubData }) {
               {repos.map((repo) => {
                 const open = openRepo === repo.name;
                 const panel = `repo-${repo.name}`;
+                const page = REPO_PAGES.get(repo.name);
                 const head = (
                   <>
                     <b translate="no">{repo.name}</b>
@@ -878,6 +880,7 @@ export function RidgeHome({ data }: { data: GithubData }) {
                       <span className={styles.px}>
                         Pushed <time dateTime={repo.pushedAt}>{now ? relativeDay(repo.pushedAt, now) : shortDate(repo.pushedAt, true)}</time>
                       </span>
+                      {page && <a className={styles.px} href={page}>Screenshots and install</a>}
                       <a className={styles.px} href={repo.url}>View on GitHub</a>
                     </div>
                   </li>

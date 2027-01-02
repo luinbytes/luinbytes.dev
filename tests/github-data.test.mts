@@ -373,6 +373,13 @@ test("GraphQL and REST responses for the same repos select identical lists", () 
   assert.equal(rest?.[0].pushedAt, "2026-12-25T00:30:00Z");
 });
 
+test("a repo with its own page stays in the list after 14 newer pushes", () => {
+  const moonjump = { ...sixteen[0], name: "moonjump", url: "https://github.com/luinbytes/moonjump", pushedAt: "2000-01-01T00:00:00Z" };
+  const repos = reposFromRest([...sixteen, moonjump].map((repo) => restItem(repo)), "luinbytes");
+  assert.equal(repos?.length, REPO_COUNT);
+  assert.equal(repos?.at(-1)?.name, "moonjump");
+});
+
 test("REST validation rejects malformed bodies and skips private repos", () => {
   const ok = sixteen.map((repo) => restItem(repo));
   assert.equal(reposFromRest({ message: "API rate limit exceeded" }, "luinbytes"), null);

@@ -215,7 +215,7 @@
 .repo b { font-size: 18px; font-weight: 500; overflow-wrap: anywhere; }
 .desc { grid-column: 1 / -1; color: var(--dim); font-size: 15px; }
 .repo:not([data-open="true"]) .head { padding-bottom: 13px; }
-.more { display: flex; align-items: center; gap: 16px; padding: 8px 20px 13px; }
+.more { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 16px; padding: 8px 20px 13px; }
 .more[hidden] { display: none; }
 .more a { color: var(--accent); }
 

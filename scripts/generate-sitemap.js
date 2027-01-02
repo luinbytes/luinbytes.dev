@@ -9,7 +9,7 @@ const { siteUrl } = JSON.parse(fs.readFileSync(path.join(projectRoot, 'site.conf
 const outputPath = path.join(projectRoot, 'public/sitemap.xml');
 
 // /privacy is noindex in app/routes.tsx; include it if that changes.
-const staticPages = [''];
+const staticPages = ['', '/moonjump'];
 
 function generateSitemap() {
   const urlElements = staticPages.map(url => {

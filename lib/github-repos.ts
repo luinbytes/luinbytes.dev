@@ -14,6 +14,9 @@ type RepoCandidate = Omit<Repo, "pushedAt"> & { pushedAt: string | null };
 
 export const REPO_COUNT = 14;
 
+/** Repos with a page on this site. The Projects list links to it, and keeps them however old their last push is. */
+export const REPO_PAGES: ReadonlyMap<string, string> = new Map([["moonjump", "/moonjump"]]);
+
 export const restReposUrl = (login: string) =>
   `https://api.github.com/users/${encodeURIComponent(login)}/repos?type=owner&sort=pushed&direction=desc&per_page=100`;
 
@@ -35,13 +38,15 @@ export function isUtcTimestamp(value: unknown): value is string {
   return Number.isFinite(time) && new Date(time).toISOString().slice(0, 19) === value.slice(0, 19);
 }
 
-/** The 14 most recently pushed repos, newest first; repos without a push are skipped. */
+/** The 14 most recently pushed repos, newest first, with room kept for REPO_PAGES; repos without a push are skipped. */
 export function selectRepos(candidates: Iterable<RepoCandidate>): Repo[] {
   const pushed: Repo[] = [];
   for (const { name, description, language, pushedAt, url } of candidates) {
     if (pushedAt !== null) pushed.push({ name, description, language, pushedAt, url });
   }
-  return pushed.sort((a, b) => Date.parse(b.pushedAt) - Date.parse(a.pushedAt)).slice(0, REPO_COUNT);
+  pushed.sort((a, b) => Date.parse(b.pushedAt) - Date.parse(a.pushedAt));
+  let room = REPO_COUNT - pushed.filter(({ name }) => REPO_PAGES.has(name)).length;
+  return pushed.filter(({ name }) => REPO_PAGES.has(name) || room-- > 0);
 }
 
 /** Maps a GraphQL `Repository` node ({ name description primaryLanguage { name } pushedAt url }). */
